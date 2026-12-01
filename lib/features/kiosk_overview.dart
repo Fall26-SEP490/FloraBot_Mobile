@@ -149,13 +149,7 @@ class _FlowerPresencePanelState extends State<_FlowerPresencePanel>
   @override
   Widget build(BuildContext context) {
     final observed = DateTime.tryParse('${data?['observedAt']}');
-    final age = observed == null ? null : DateTime.now().difference(observed);
-    final fresh =
-        error == null &&
-        data?['isFresh'] == true &&
-        age != null &&
-        age.inMilliseconds >= -5000 &&
-        age.inMilliseconds <= 45000;
+    final fresh = error == null && widget.api.telemetryIsFresh(data);
     final slots = data == null ? <Json>[] : itemsOf(data!['slots']);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

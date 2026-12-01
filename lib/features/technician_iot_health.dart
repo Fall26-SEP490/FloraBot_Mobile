@@ -99,10 +99,7 @@ class _TechnicianIoTHealthState extends State<TechnicianIoTHealth> {
   Widget build(BuildContext context) {
     final health = _health;
     final checkedAt = DateTime.tryParse('${health?['observedAt']}');
-    final fresh =
-        health?['isFresh'] == true &&
-        checkedAt != null &&
-        DateTime.now().difference(checkedAt) <= const Duration(seconds: 45);
+    final fresh = !_failed && widget.api.telemetryIsFresh(health);
     final slots = health?['slots'];
     final rows = slots is List ? slots.whereType<Map>() : const <Map>[];
     final content = <Widget>[
