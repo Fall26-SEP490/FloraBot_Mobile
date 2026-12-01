@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../core/api.dart';
 import '../core/models.dart';
 import '../ui/common.dart';
+import 'payment_qr.dart';
 import '../ui/inventory_widgets.dart';
 import 'inventory.dart' show openPage;
 import 'kiosk_application.dart';
@@ -286,7 +287,7 @@ class KioskRentalDetail extends StatelessWidget {
   Future<List<Json>> load() =>
       rentalPeriods(api, session.sellerId!, kioskId: kioskId);
 
-  Future<void> pay(Json pending) async {
+  Future<void> pay(BuildContext context, Json pending) async {
     final fresh = await load();
     if (!fresh.any(
       (row) => row['id'] == pending['id'] && row['status'] == 'PENDING_PAYMENT',
@@ -299,15 +300,20 @@ class KioskRentalDetail extends StatelessWidget {
     final payment = objectOf(
       await api.post('$base/${pending['id']}/payment-link'),
     );
-    final url = Uri.tryParse('${payment['checkoutUrl']}');
-    if (url == null ||
-        url.scheme != 'https' ||
-        url.host != 'pay.payos.vn' ||
-        url.userInfo.isNotEmpty ||
-        (url.hasPort && url.port != 443)) {
-      throw const ApiError(400, 'Liên kết thanh toán PayOS không hợp lệ.');
-    }
-    await openSafeLink(url.toString());
+    if (!context.mounted) return;
+    await showPaymentQr(
+      context,
+      payment,
+      checkStatus: () async {
+        final latest = (await load())
+            .where((row) => row['id'] == pending['id'])
+            .firstOrNull;
+        if (latest?['status'] == 'ACTIVE') return QrPaymentStatus.paid;
+        return latest?['status'] == 'PENDING_PAYMENT'
+            ? QrPaymentStatus.pending
+            : QrPaymentStatus.closed;
+      },
+    );
   }
 
   @override
@@ -369,7 +375,7 @@ class KioskRentalDetail extends StatelessWidget {
               FilledButton(
                 onPressed: state.busy
                     ? null
-                    : () => state.run(() => pay(pending)),
+                    : () => state.run(() => pay(context, pending)),
                 child: const Text('Tiếp tục thanh toán'),
               ),
               const SizedBox(height: 8),

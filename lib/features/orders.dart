@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import '../core/api.dart';
 import '../core/models.dart';
 import '../ui/common.dart';
+import 'payment_qr.dart';
 import 'inventory.dart';
 import 'chat.dart';
 import 'receipt.dart';
@@ -1103,13 +1104,24 @@ class _OrderDetailState extends State<OrderDetail> {
                         ),
                       );
                       if (!context.mounted) return;
-                      if (await confirm(
+                      await showPaymentQr(
                         context,
-                        'Mở trang thanh toán?',
-                        '${money(link['amount'])}\nNgười nhận: ${link['recipientName'] ?? 'Theo kênh đã xác minh'}',
-                      )) {
-                        await openSafeLink('${link['checkoutUrl']}');
-                      }
+                        link,
+                        checkStatus: () async {
+                          final latest = await load();
+                          if ([
+                                'PAID',
+                                'DISPENSING',
+                                'COMPLETED',
+                              ].contains(latest['orderStatus']) ||
+                              latest['paymentStatus'] == 'SUCCEEDED') {
+                            return QrPaymentStatus.paid;
+                          }
+                          return latest['orderStatus'] == 'AWAITING_PAYMENT'
+                              ? QrPaymentStatus.pending
+                              : QrPaymentStatus.closed;
+                        },
+                      );
                     }),
               icon: const Icon(Icons.qr_code_2, size: 18),
               label: const Text('Thanh toán qua payOS'),

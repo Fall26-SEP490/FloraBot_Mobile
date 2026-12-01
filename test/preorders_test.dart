@@ -361,6 +361,7 @@ void main() {
           return json({
             'amount': 12000,
             'recipientName': 'Shop Hoa',
+            'qrCode': '000201TEST-PAYMENT',
             'checkoutUrl': 'https://pay.example.test/order',
           });
         }
@@ -373,8 +374,12 @@ void main() {
     addTearDown(api.dispose);
     await render(tester, OrderDetail(api, session(false), row));
     await tapModal(tester, find.text('Thanh toán qua payOS'));
-    expect(find.text('Mở trang thanh toán?'), findsOneWidget);
-    await tester.tap(find.text('Quay lại'));
+    expect(
+      find.text('Quét mã bằng ứng dụng ngân hàng để thanh toán.'),
+      findsOneWidget,
+    );
+    expect(find.text('Mở trang thanh toán?'), findsNothing);
+    await tester.tap(find.byType(BackButton).last);
     await tester.pumpAndSettle();
     expect(paths, ['/api/member/preorders/request/payment-link']);
     expect(find.text('Chờ thanh toán'), findsOneWidget);

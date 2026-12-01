@@ -6,6 +6,7 @@ import '../core/api.dart';
 import '../core/goong.dart';
 import '../core/models.dart';
 import '../ui/common.dart';
+import 'payment_qr.dart';
 import '../ui/vietnam_bank_picker.dart';
 import '../ui/location_picker.dart';
 import 'inventory.dart' show openPage;
@@ -317,15 +318,39 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
         '/api/member/kiosk-applications/${app['id']}/payment-link',
       ),
     );
-    final uri = Uri.tryParse('${payment['checkoutUrl']}');
-    if (uri == null ||
-        uri.scheme != 'https' ||
-        uri.host != 'pay.payos.vn' ||
-        uri.userInfo.isNotEmpty ||
-        (uri.hasPort && uri.port != 443)) {
-      throw const ApiError(400, 'Liên kết thanh toán PayOS không hợp lệ.');
-    }
-    await openSafeLink(uri.toString());
+    if (!mounted) return;
+    await showPaymentQr(
+      context,
+      payment,
+      checkStatus: () async {
+        final latest = await readCurrent();
+        if (latest?['id'] != app['id'] ||
+            [
+              'CANCELLED',
+              'REJECTED',
+              'REFUND_PENDING',
+              'REFUNDED',
+            ].contains(latest?['status'])) {
+          return QrPaymentStatus.closed;
+        }
+        if (latest?['paymentStatus'] == 'SUCCEEDED' ||
+            [
+              'PAID_REVIEW',
+              'UNDER_REVIEW',
+              'CONFIRMED',
+              'SCHEDULED',
+              'INSTALLING',
+              'AWAITING_HANDOVER',
+              'ACTIVE',
+            ].contains(latest?['status'])) {
+          return QrPaymentStatus.paid;
+        }
+        return latest?['status'] == 'AWAITING_PAYMENT'
+            ? QrPaymentStatus.pending
+            : QrPaymentStatus.closed;
+      },
+    );
+    if (mounted) await refresh();
   });
 
   Future<void> reconcile(Json app) => action(() async {
