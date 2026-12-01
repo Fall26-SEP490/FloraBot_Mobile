@@ -14,6 +14,40 @@ http.Response json(Object data) => http.Response.bytes(
 
 void main() {
   test(
+    'reverse geocoding resolves a manually pinned coordinate to an address',
+    () async {
+      final client = GoongPlacesClient(
+        'test',
+        transport: MockClient((r) async {
+          expect(r.url.path, '/Geocode');
+          expect(r.url.queryParameters['latlng'], '10.77,106.7');
+          return json({
+            'status': 'OK',
+            'results': [
+              {'formatted_address': 'Chợ Bến Thành, TP.HCM'},
+            ],
+          });
+        }),
+      );
+      addTearDown(client.dispose);
+      expect(await client.reverse(10.77, 106.7), 'Chợ Bến Thành, TP.HCM');
+    },
+  );
+  test(
+    'reverse geocoding never invents an address for an empty result',
+    () async {
+      final client = GoongPlacesClient(
+        'test',
+        transport: MockClient(
+          (r) async => json({'status': 'ZERO_RESULTS', 'results': []}),
+        ),
+      );
+      addTearDown(client.dispose);
+      await expectLater(client.reverse(10.77, 106.7), throwsA(isA<ApiError>()));
+    },
+  );
+
+  test(
     'Goong autocomplete encodes the query and keeps Vietnamese readable',
     () async {
       final client = GoongPlacesClient(

@@ -78,7 +78,7 @@ Future<void> host(
               locationPicker ??
               (_, _, _) async => (
                 point: (latitude: 21.0285, longitude: 105.8542),
-                address: null,
+                address: '12 Nguyễn Trãi, Hà Nội',
               ),
         ),
       ),
@@ -101,6 +101,50 @@ Future<void> fillDraft(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'rental QR waits for backend payment and refreshes the application on return',
+    (tester) async {
+      var paid = false;
+      final api = ApiClient(
+        Uri.parse('https://example.test'),
+        transport: MockClient((r) async {
+          if (r.url.path.endsWith('/current')) {
+            return json({
+              ...awaiting,
+              if (paid) 'status': 'PAID_REVIEW',
+              if (paid) 'paymentStatus': 'SUCCEEDED',
+            });
+          }
+          if (r.url.path.endsWith('/payment-link')) {
+            return json({
+              'qrCode': '000201TEST-RENTAL',
+              'amount': 20000,
+              'orderCode': 123,
+            });
+          }
+          return setup(r);
+        }),
+      );
+      await host(tester, api);
+      await tester.tap(find.text('Thanh toán phí thuê'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Quét mã bằng ứng dụng ngân hàng để thanh toán.'),
+        findsOneWidget,
+      );
+      expect(find.text('Thanh toán thành công'), findsNothing);
+      paid = true;
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.text('Thanh toán thành công'), findsOneWidget);
+      await tester.tap(find.text('Hoàn tất'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chờ duyệt'), findsOneWidget);
+      expect(find.text('Thanh toán phí thuê'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets(
     'paid application cancellation sends a refund request after confirmation',
     (tester) async {
@@ -270,7 +314,7 @@ void main() {
     },
   );
 
-  testWidgets('checkout does not accept a URL outside PayOS', (tester) async {
+  testWidgets('checkout refuses a link without QR data', (tester) async {
     final api = ApiClient(
       Uri.parse('https://example.test'),
       transport: MockClient((r) async {
@@ -285,7 +329,7 @@ void main() {
     await tester.tap(find.text('Thanh toán phí thuê'));
     await tester.pumpAndSettle();
     expect(
-      find.text('Liên kết thanh toán PayOS không hợp lệ.'),
+      find.text('Chưa có mã QR thanh toán hợp lệ. Vui lòng thử lại.'),
       findsOneWidget,
     );
     expect(find.text('Chờ thanh toán'), findsOneWidget);
@@ -358,10 +402,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Đại học FPT'), findsOneWidget);
-      expect(
-        find.text('Khu Công nghệ cao Hòa Lạc, Hà Nội'),
-        findsOneWidget,
-      );
+      expect(find.text('Khu Công nghệ cao Hòa Lạc, Hà Nội'), findsOneWidget);
 
       await tester.ensureVisible(find.text('Đại học FPT'));
       await tester.tap(find.text('Đại học FPT'));
@@ -394,50 +435,59 @@ void main() {
     },
   );
 
-  testWidgets(
-    'empty Goong search offers manual map picker fallback',
-    (tester) async {
-      var pickerOpened = false;
-      final api = ApiClient(
-        Uri.parse('https://example.test'),
-        transport: MockClient((r) async => setup(r)),
-      );
-      final places = GoongPlacesClient(
-        'rest-test',
-        transport: MockClient((r) async => json({'status': 'ZERO_RESULTS'})),
-      );
+  testWidgets('empty Goong search offers manual map picker fallback', (
+    tester,
+  ) async {
+    var pickerOpened = false;
+    final api = ApiClient(
+      Uri.parse('https://example.test'),
+      transport: MockClient((r) async => setup(r)),
+    );
+    final places = GoongPlacesClient(
+      'rest-test',
+      transport: MockClient(
+        (r) async => r.url.path == '/Geocode'
+            ? json({
+                'status': 'OK',
+                'results': [
+                  {'formatted_address': 'Chợ Bến Thành, TP.HCM'},
+                ],
+              })
+            : json({'status': 'ZERO_RESULTS'}),
+      ),
+    );
 
-      await host(
-        tester,
-        api,
-        placesClient: places,
-        locationPicker: (_, _, _) async {
-          pickerOpened = true;
-          return (
-            point: (latitude: 10.7769, longitude: 106.7009),
-            address: null,
-          );
-        },
-      );
+    await host(
+      tester,
+      api,
+      placesClient: places,
+      locationPicker: (_, _, _) async {
+        pickerOpened = true;
+        return (point: (latitude: 10.7769, longitude: 106.7009), address: null);
+      },
+    );
 
-      await tester.ensureVisible(find.byType(TextFormField));
-      await tester.enterText(find.byType(TextFormField), 'khong co ket qua');
-      await tester.pump(const Duration(milliseconds: 350));
-      await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byType(TextFormField));
+    await tester.enterText(find.byType(TextFormField), 'khong co ket qua');
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
 
-      expect(
-        find.textContaining('Không tìm thấy địa chỉ phù hợp'),
-        findsOneWidget,
-      );
-      await tester.ensureVisible(find.text('Ghim thủ công trên bản đồ'));
-      await tester.tap(find.text('Ghim thủ công trên bản đồ'));
-      await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Không tìm thấy địa chỉ phù hợp'),
+      findsOneWidget,
+    );
+    await tester.ensureVisible(find.text('Ghim thủ công trên bản đồ'));
+    await tester.tap(find.text('Ghim thủ công trên bản đồ'));
+    await tester.pumpAndSettle();
 
-      expect(pickerOpened, isTrue);
-      expect(find.text('Đã ghim vị trí · Chọn lại'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
+    expect(pickerOpened, isTrue);
+    expect(find.text('Đã ghim vị trí · Chọn lại'), findsOneWidget);
+    expect(
+      tester.widget<TextFormField>(find.byType(TextFormField)).controller!.text,
+      'Chợ Bến Thành, TP.HCM',
+    );
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'editing address after selecting Goong suggestion clears automatic pin',

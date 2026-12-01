@@ -4,6 +4,7 @@ import '../core/api.dart';
 import '../core/models.dart';
 import '../ui/common.dart';
 import '../ui/inventory_widgets.dart';
+import '../ui/workspace_style.dart';
 
 class KioskOverviewPage extends StatelessWidget {
   const KioskOverviewPage(this.api, this.session, this.kiosk, {super.key});
@@ -34,8 +35,13 @@ class KioskOverviewPage extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            WorkspaceHero(
+              title: valueOf(current, 'name', 'Kiosk'),
+              subtitle: 'Tủ hoa FloraBot',
+            ),
+            const SizedBox(height: 14),
             Container(
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(14),
@@ -154,14 +160,39 @@ class _FlowerPresencePanelState extends State<_FlowerPresencePanel>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text(
-          'Cảm biến ô tủ',
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-            color: forest,
-          ),
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Cảm biến ô tủ',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                  color: forest,
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Đọc lại cảm biến',
+              onPressed: reading ? null : read,
+              icon: const Icon(Icons.refresh_rounded, size: 21),
+            ),
+          ],
         ),
+        if (fresh)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: Row(
+              children: [
+                Icon(Icons.sensors_rounded, size: 16, color: forest),
+                SizedBox(width: 6),
+                Text(
+                  'Đang nhận tín hiệu',
+                  style: TextStyle(fontSize: 12, color: forest),
+                ),
+              ],
+            ),
+          ),
         const SizedBox(height: 4),
         Text(
           observed == null
@@ -245,11 +276,11 @@ class _FlowerPresencePanelState extends State<_FlowerPresencePanel>
               ],
             ),
           ),
-        const SizedBox(height: 8),
-        const Text(
-          'Tín hiệu cảm biến không xác nhận khách đã lấy hoa. “Không có hoa” cũng có thể do cảm biến chưa kết nối.',
-          style: TextStyle(fontSize: 12, height: 1.5, color: Color(0xFFB42318)),
-        ),
+        if (data != null && !fresh && error == null)
+          const Text(
+            'Chờ tín hiệu cảm biến mới.',
+            style: TextStyle(fontSize: 12, color: Color(0xFF925B0A)),
+          ),
       ],
     );
   }

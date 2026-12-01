@@ -54,6 +54,7 @@ class KioskApplicationPage extends StatefulWidget {
 class _KioskApplicationPageState extends State<KioskApplicationPage>
     with WidgetsBindingObserver {
   final address = TextEditingController();
+  final addressFieldKey = GlobalKey<FormFieldState<String>>();
   final customerFields = {
     for (final key in [
       'shopName',
@@ -393,6 +394,8 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
   }
 
   Widget card(List<Widget> children) => Card(
+    shape: const RoundedRectangleBorder(),
+    color: Colors.white,
     margin: const EdgeInsets.only(bottom: 12),
     child: Padding(
       padding: const EdgeInsets.all(16),
@@ -659,15 +662,42 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
               ),
             ),
           );
-    if (mounted && selected != null) {
-      setState(() {
-        point = selected.point;
-        _pinnedFromSuggestion = false;
-        if (selected.address != null && selected.address!.isNotEmpty) {
-          address.text = selected.address!;
+    if (!mounted || selected == null) return;
+    final id = ++_detailId;
+    setState(() {
+      point = selected.point;
+      _pinnedFromSuggestion = false;
+      accepted = false;
+      _resolvingAddress = true;
+      _addressSearchError = null;
+      address.clear();
+    });
+    try {
+      var resolved = selected.address?.trim() ?? '';
+      if (resolved.isEmpty) {
+        if (_places == null) {
+          throw const ApiError(
+            400,
+            'Chưa tải được dịch vụ địa chỉ. Vui lòng thử lại.',
+          );
         }
-        accepted = false;
-      });
+        resolved = await _places!.reverse(
+          selected.point.latitude,
+          selected.point.longitude,
+        );
+      }
+      if (!mounted || id != _detailId) return;
+      setState(() => address.text = resolved);
+      addressFieldKey.currentState?.validate();
+    } catch (_) {
+      if (mounted && id == _detailId) {
+        setState(() {
+          _addressSearchError =
+              'Chưa lấy được địa chỉ tại ghim. Nhập địa chỉ lắp đặt hoặc chọn lại vị trí.';
+        });
+      }
+    } finally {
+      if (mounted && id == _detailId) setState(() => _resolvingAddress = false);
     }
   }
 
@@ -675,6 +705,7 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
     title('Vị trí lắp đặt'),
     const SizedBox(height: 14),
     TextFormField(
+      key: addressFieldKey,
       controller: address,
       enabled: !busy,
       maxLength: 200,
@@ -726,7 +757,7 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
       ),
     const SizedBox(height: 8),
     const Text(
-      'Nhập ít nhất 3 ký tự để chọn địa chỉ gợi ý Goong và ghim tọa độ tự động, hoặc chọn trực tiếp trên bản đồ.',
+      'Chọn địa chỉ gợi ý hoặc ghim trên bản đồ để tự điền địa chỉ.',
       style: TextStyle(fontSize: 12, color: Color(0xFF617568), height: 1.45),
     ),
     if (_resolvingAddress) ...[
@@ -779,52 +810,48 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
       'shopName': 'Tên shop',
       'phone': 'Số điện thoại',
       'contactEmail': 'Email liên hệ',
-      'bankName': 'Ngân hàng nhận hoàn phí',
+      'bankName': 'Ngân hàng',
       'bankHolder': 'Chủ tài khoản',
       'bankAccountNumber': 'Số tài khoản',
     }.entries)
       Padding(
         padding: const EdgeInsets.only(top: 12),
-        child: TextFormField(
-          controller: customerFields[entry.key],
-          enabled: !busy,
-          readOnly: entry.key == 'bankName',
-          onTap: entry.key != 'bankName'
-              ? null
-              : () async {
-                  final value = await pickVietnamBank(context);
-                  if (mounted && value != null) {
-                    customerFields['bankName']!.text = value;
+        child: entry.key == 'bankName'
+            ? VietnamBankField(
+                controller: customerFields['bankName']!,
+                enabled: !busy,
+              )
+            : TextFormField(
+                controller: customerFields[entry.key],
+                enabled: !busy,
+                keyboardType: ['phone', 'bankAccountNumber'].contains(entry.key)
+                    ? TextInputType.phone
+                    : entry.key == 'contactEmail'
+                    ? TextInputType.emailAddress
+                    : TextInputType.text,
+                decoration: InputDecoration(labelText: entry.value),
+                validator: (value) {
+                  final text = (value ?? '').trim();
+                  if (text.isEmpty) return 'Nhập ${entry.value.toLowerCase()}.';
+                  if (entry.key == 'shopName' &&
+                      (text.length < 2 || text.length > 120)) {
+                    return 'Tên shop từ 2 đến 120 ký tự.';
                   }
+                  if (entry.key == 'contactEmail' &&
+                      !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(text)) {
+                    return 'Email chưa hợp lệ.';
+                  }
+                  if (entry.key == 'phone' &&
+                      !RegExp(r'^\+?[0-9]{9,15}$').hasMatch(text)) {
+                    return 'Số điện thoại chưa hợp lệ.';
+                  }
+                  if (entry.key == 'bankAccountNumber' &&
+                      !RegExp(r'^[0-9]{6,30}$').hasMatch(text)) {
+                    return 'Số tài khoản từ 6 đến 30 chữ số.';
+                  }
+                  return null;
                 },
-          keyboardType: ['phone', 'bankAccountNumber'].contains(entry.key)
-              ? TextInputType.phone
-              : entry.key == 'contactEmail'
-              ? TextInputType.emailAddress
-              : TextInputType.text,
-          decoration: InputDecoration(labelText: entry.value),
-          validator: (value) {
-            final text = (value ?? '').trim();
-            if (text.isEmpty) return 'Nhập ${entry.value.toLowerCase()}.';
-            if (entry.key == 'shopName' &&
-                (text.length < 2 || text.length > 120)) {
-              return 'Tên shop từ 2 đến 120 ký tự.';
-            }
-            if (entry.key == 'contactEmail' &&
-                !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(text)) {
-              return 'Email chưa hợp lệ.';
-            }
-            if (entry.key == 'phone' &&
-                !RegExp(r'^\+?[0-9]{9,15}$').hasMatch(text)) {
-              return 'Số điện thoại chưa hợp lệ.';
-            }
-            if (entry.key == 'bankAccountNumber' &&
-                !RegExp(r'^[0-9]{6,30}$').hasMatch(text)) {
-              return 'Số tài khoản từ 6 đến 30 chữ số.';
-            }
-            return null;
-          },
-        ),
+              ),
       ),
   ]);
 
@@ -847,13 +874,13 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
             title(valueOf(shop ?? {}, 'shopName', widget.session.name)),
             if (bank?['status'] == 'READY')
               fact(
-                'Ngân hàng nhận hoàn phí',
+                'Ngân hàng',
                 '${valueOf(bank!, 'bankName')} · ${valueOf(bank!, 'holder')} · ••••${valueOf(bank!, 'accountSuffix', '')}',
               )
             else ...[
               const SizedBox(height: 10),
               const Text(
-                'Cập nhật ngân hàng nhận hoàn phí trước khi thuê.',
+                'Cập nhật ngân hàng trước khi thuê.',
                 style: TextStyle(color: Color(0xFFB42318)),
               ),
               const SizedBox(height: 8),
@@ -966,7 +993,7 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
     return RefreshIndicator(
       onRefresh: busy ? () async {} : refresh,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+        padding: const EdgeInsets.only(top: 8, bottom: 28),
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
           if (busy) const LinearProgressIndicator(),

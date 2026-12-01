@@ -1231,6 +1231,7 @@ class _SlotOperationFormState extends State<_SlotOperationForm> {
             const SizedBox(height: 16),
             if (assignment) ...[
               DropdownButtonFormField<String>(
+                dropdownColor: Colors.white,
                 style: Theme.of(context).textTheme.bodyLarge,
                 initialValue: assigneeId,
                 isExpanded: true,
@@ -1259,6 +1260,7 @@ class _SlotOperationFormState extends State<_SlotOperationForm> {
             ],
             if (!widget.empty) ...[
               DropdownButtonFormField<String>(
+                dropdownColor: Colors.white,
                 style: Theme.of(context).textTheme.bodyLarge,
                 initialValue: action,
                 isExpanded: true,
@@ -1278,6 +1280,7 @@ class _SlotOperationFormState extends State<_SlotOperationForm> {
             ],
             if (needsProduct) ...[
               DropdownButtonFormField<String>(
+                dropdownColor: Colors.white,
                 style: Theme.of(context).textTheme.bodyLarge,
                 key: ValueKey(
                   '${products.map((p) => p['id']).join(',')}:$productId',

@@ -43,14 +43,10 @@ void main() {
       expect(labels.contains('Đơn đặt'), role == AppRole.customer);
       expect(labels.contains('Khám phá'), isFalse);
       expect(labels.contains('Tin nhắn'), isFalse);
-      expect(
-        find.byType(DrawerButton),
-        role == AppRole.seller ? findsOneWidget : findsNothing,
-      );
+      expect(find.byType(DrawerButton), findsNothing);
       if (role == AppRole.seller) {
-        await tester.tap(find.byType(DrawerButton));
-        await tester.pumpAndSettle();
-        expect(find.text('Vận hành shop'), findsOneWidget);
+        expect(find.text('Mẫu hoa và phụ kiện'), findsOneWidget);
+        expect(find.text('Kênh thanh toán'), findsOneWidget);
         expect(find.text('Yêu cầu sửa chữa'), findsNothing);
         expect(find.text('Phụ kiện'), findsNothing);
         expect(find.text('Việc của nhân viên'), findsNothing);

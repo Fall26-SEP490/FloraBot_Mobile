@@ -178,6 +178,7 @@ class _InsightsPageState extends State<InsightsPage> {
                 ),
                 const SizedBox(height: 16),
                 DropdownButtonFormField<int>(
+                  dropdownColor: Colors.white,
                   key: ValueKey(chosen.year),
                   initialValue: chosen.year,
                   decoration: const InputDecoration(labelText: 'Năm'),
@@ -196,6 +197,7 @@ class _InsightsPageState extends State<InsightsPage> {
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<int>(
+                  dropdownColor: Colors.white,
                   key: ValueKey(chosen),
                   initialValue: chosen.month,
                   decoration: const InputDecoration(labelText: 'Tháng'),

@@ -1,3 +1,4 @@
+import 'package:florabot_mobile/ui/vietnam_bank_picker.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -439,8 +440,10 @@ void main() {
           KioskApplicationPage(
             api,
             customer,
-            locationPicker: (_, _, _) async =>
-                (point: (latitude: 10.77, longitude: 106.7), address: null),
+            locationPicker: (_, _, _) async => (
+              point: (latitude: 10.77, longitude: 106.7),
+              address: '12 Nguyễn Trãi',
+            ),
           ),
         ),
       );
@@ -450,7 +453,6 @@ void main() {
         'Shop Hoa Mới',
         '0901234567',
         'shop@example.test',
-        'Ngân hàng TMCP Quân đội',
         'NGUYEN VAN A',
         '123456789',
         '12 Nguyễn Trãi',
@@ -458,12 +460,17 @@ void main() {
       for (var i = 0; i < values.length; i++) {
         final field = fields.at(i);
         await tester.ensureVisible(field);
-        if (i == 3) {
-          tester.widget<TextFormField>(field).controller!.text = values[i];
-        } else {
-          await tester.enterText(field, values[i]);
-        }
+        await tester.enterText(field, values[i]);
       }
+      final bank = find.descendant(
+        of: find.byType(VietnamBankField),
+        matching: find.byType(TextField),
+      );
+      await tester.ensureVisible(bank);
+      await tester.enterText(bank, 'MB');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Quân đội').last);
+      await tester.pumpAndSettle();
       await tapBusyModal(tester, 'Chọn vị trí trên bản đồ');
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.byType(CheckboxListTile));

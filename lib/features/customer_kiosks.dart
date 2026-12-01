@@ -225,6 +225,7 @@ class _CustomerKiosksPageState extends State<CustomerKiosksPage> {
           ),
           const SizedBox(height: 16),
           DropdownButtonFormField<String>(
+            dropdownColor: Colors.white,
             initialValue: status,
             decoration: const InputDecoration(labelText: 'Trạng thái'),
             items: const [

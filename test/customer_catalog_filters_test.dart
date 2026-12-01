@@ -3,6 +3,32 @@ import 'package:florabot_mobile/features/customer_catalog_filters.dart';
 import 'package:florabot_mobile/ui/customer_flower_card.dart';
 
 void main() {
+  test(
+    'hides sold-out templates before grouping kiosks for the same product',
+    () {
+      final unavailable = <String, dynamic>{
+        'productId': 'rose',
+        'sellerId': 'shop',
+        'zone': 'PREORDER',
+        'kioskId': 'a',
+        'price': 10000,
+        'preorderAvailable': false,
+      };
+      final available = {
+        ...unavailable,
+        'kioskId': 'b',
+        'preorderAvailable': true,
+      };
+      expect(
+        filterCustomerFlowers(
+          [unavailable, available],
+          const CustomerCatalogFilters(),
+          '',
+        ),
+        [available],
+      );
+    },
+  );
   test('price tier boundaries match web without overlap', () {
     expect(customerPriceMatches(299999, 'under300'), isTrue);
     expect(customerPriceMatches(300000, 'under300'), isFalse);
@@ -53,32 +79,41 @@ void main() {
       1,
     );
   });
-  test('flower status helpers match preorder, sold-out, and walk-in states', () {
-    expect(
-      customerFlowerStatusLabel({'zone': 'PREORDER', 'preorderAvailable': true}),
-      'Đặt trước',
-    );
-    expect(
-      canCustomerPreorder({'zone': 'PREORDER', 'preorderAvailable': true}),
-      isTrue,
-    );
-    expect(
-      customerFlowerStatusLabel({
-        'zone': 'PREORDER',
-        'preorderAvailable': false,
-      }),
-      'Hết hàng',
-    );
-    expect(
-      canCustomerPreorder({'zone': 'PREORDER', 'preorderAvailable': false}),
-      isFalse,
-    );
-    expect(
-      customerFlowerStatusLabel({'zone': 'WALK_IN', 'preorderAvailable': false}),
-      'Mua tại kiosk',
-    );
-    expect(canCustomerPreorder({'zone': 'WALK_IN'}), isFalse);
-  });
+  test(
+    'flower status helpers match preorder, sold-out, and walk-in states',
+    () {
+      expect(
+        customerFlowerStatusLabel({
+          'zone': 'PREORDER',
+          'preorderAvailable': true,
+        }),
+        'Đặt trước',
+      );
+      expect(
+        canCustomerPreorder({'zone': 'PREORDER', 'preorderAvailable': true}),
+        isTrue,
+      );
+      expect(
+        customerFlowerStatusLabel({
+          'zone': 'PREORDER',
+          'preorderAvailable': false,
+        }),
+        'Hết hàng',
+      );
+      expect(
+        canCustomerPreorder({'zone': 'PREORDER', 'preorderAvailable': false}),
+        isFalse,
+      );
+      expect(
+        customerFlowerStatusLabel({
+          'zone': 'WALK_IN',
+          'preorderAvailable': false,
+        }),
+        'Mua tại kiosk',
+      );
+      expect(canCustomerPreorder({'zone': 'WALK_IN'}), isFalse);
+    },
+  );
   test(
     'flower status helpers match preorder, sold-out, and walk-in states',
     () {

@@ -293,8 +293,10 @@ class ResourceView extends StatefulWidget {
     required this.builder,
     this.resourceKey,
     this.title,
+    this.padding = const EdgeInsets.fromLTRB(20, 8, 20, 32),
     super.key,
   });
+  final EdgeInsetsGeometry padding;
   final Future<dynamic> Function() load;
   final Widget Function(BuildContext, dynamic, ResourceViewState) builder;
   final Object? resourceKey;
@@ -424,7 +426,7 @@ class ResourceViewState extends State<ResourceView>
           onRefresh: reload,
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+            padding: widget.padding,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -625,6 +627,7 @@ class _InputSheetState extends State<_InputSheet> {
                 padding: const EdgeInsets.only(top: 16),
                 child: f.choices != null
                     ? DropdownButtonFormField<String>(
+                        dropdownColor: Colors.white,
                         style: Theme.of(context).textTheme.bodyLarge,
                         initialValue: f.choices!.containsKey(f.initial)
                             ? f.initial

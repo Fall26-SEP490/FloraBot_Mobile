@@ -122,6 +122,18 @@ class GoongPlacesClient {
     return itemsOf(data['predictions'] ?? []);
   }
 
+  Future<String> reverse(double latitude, double longitude) async {
+    final data = await _get('/Geocode', {'latlng': '$latitude,$longitude'});
+    for (final row in itemsOf(data['results'] ?? [])) {
+      final address = valueOf(row, 'formatted_address', '').trim();
+      if (address.isNotEmpty) return address;
+    }
+    throw const ApiError(
+      502,
+      'Chưa tìm được địa chỉ tại ghim. Nhập địa chỉ lắp đặt hoặc chọn lại vị trí.',
+    );
+  }
+
   Future<GoongPlace> detail(String id) async {
     final data = await _get('/Place/Detail', {'place_id': id});
     final result = objectOf(data['result']);
