@@ -356,6 +356,12 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
             };
             final active = task['status'] == 'IN_PROGRESS';
             final inventory = data['inventory'] as Json?;
+            final inventoryAction = switch (inventory?['action']) {
+              'LOAD' => 'Nạp hoa',
+              'REMOVE' => 'Thu hồi hoa',
+              'REPLACE' => 'Thay hoa',
+              _ => 'Chưa xác định',
+            };
             final options = data['preorders'] as Json?;
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -447,7 +453,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                   InfoBox(
-                    'Thao tác: ${inventory['action']}\nTiến độ: ${statusText(inventory['sessionStage'])}\nThao tác tại đúng ô tủ được giao.',
+                    'Thao tác: $inventoryAction\nTiến độ: ${statusText(inventory['sessionStage'])}\nThao tác tại đúng ô tủ được giao.',
                   ),
                   if (active && inventory['sessionStage'] == null)
                     FilledButton(
