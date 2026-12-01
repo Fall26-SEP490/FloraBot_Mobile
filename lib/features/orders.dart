@@ -8,12 +8,14 @@ import 'package:uuid/uuid.dart';
 import '../core/api.dart';
 import '../core/models.dart';
 import '../ui/common.dart';
+import 'payment_qr.dart';
 import 'inventory.dart';
 import 'chat.dart';
 import 'receipt.dart';
 import 'customer_reviews.dart';
 import 'customer_kiosks.dart';
 import '../ui/customer_flower_card.dart';
+import '../ui/workspace_style.dart';
 import 'customer_catalog_filters.dart';
 import 'customer_preorder_form.dart';
 
@@ -54,6 +56,7 @@ class CatalogPage extends StatefulWidget {
     this.session, {
     this.onOpenOrders,
     this.initialSearch = '',
+    this.sellerId,
     this.onGuestOrder,
     this.onGuestChat,
     this.pendingOrder,
@@ -64,6 +67,7 @@ class CatalogPage extends StatefulWidget {
   final ApiClient api;
   final Session? session;
   final String initialSearch;
+  final String? sellerId;
   final VoidCallback? onOpenOrders;
   final Future<void> Function(BuildContext, Json, List<Json>)? onGuestOrder;
   final Future<void> Function(BuildContext, Json)? onGuestChat;
@@ -127,7 +131,13 @@ class _CatalogPageState extends State<CatalogPage> {
     while (mounted) {
       final result = await widget.api.get('/api/shop/catalog?page=$page');
       final rows = itemsOf(result);
-      flowers.addAll(rows);
+      flowers.addAll(
+        rows.where(
+          (row) =>
+              (widget.sellerId != null || !isCustomerFlowerSoldOut(row)) &&
+              (widget.sellerId == null || row['sellerId'] == widget.sellerId),
+        ),
+      );
       if (result is! Map || result['hasMore'] != true || rows.isEmpty) break;
       page++;
     }
@@ -148,6 +158,28 @@ class _CatalogPageState extends State<CatalogPage> {
     }
   }
 
+  Future<void> openShop(Json row) async {
+    final sellerId = '${row['sellerId'] ?? ''}';
+    if (sellerId.isEmpty || sellerId == widget.sellerId) return;
+    await openPage<void>(
+      context,
+      valueOf(row, 'shopName', 'Shop hoa'),
+      CatalogPage(
+        widget.api,
+        widget.session,
+        sellerId: sellerId,
+        onGuestOrder: widget.onGuestOrder,
+        onGuestChat: widget.onGuestChat,
+        onOpenOrders: widget.onOpenOrders == null
+            ? null
+            : () {
+                Navigator.of(context).popUntil((route) => route.isFirst);
+                widget.onOpenOrders!();
+              },
+      ),
+    );
+  }
+
   Future<void> preview(
     ResourceViewState state,
     Json row,
@@ -158,6 +190,9 @@ class _CatalogPageState extends State<CatalogPage> {
       MaterialPageRoute(
         builder: (detailContext) => CustomerFlowerDetail(
           item: row,
+          onShop: sellerId.isEmpty || sellerId == widget.sellerId
+              ? null
+              : () => openShop(row),
           onReviews: () => Navigator.push<void>(
             detailContext,
             MaterialPageRoute(
@@ -222,144 +257,188 @@ class _CatalogPageState extends State<CatalogPage> {
   Widget build(BuildContext context) => ResourceView(
     key: _resourceKey,
     resourceKey: 'customer-overview-all',
+    padding: const EdgeInsets.only(bottom: 24),
     load: loadOverview,
     builder: (context, data, state) {
-      final rows = itemsOf(data);
-      final matching = filterCustomerFlowers(rows, filters, search);
+      final catalogRows = itemsOf(data);
+      final rows = widget.sellerId == null
+          ? catalogRows
+          : <Json>[
+              ...catalogRows.where((row) => !isCustomerFlowerSoldOut(row)),
+              ...catalogRows.where(isCustomerFlowerSoldOut),
+            ];
+      final matching = filterCustomerFlowers(
+        rows,
+        filters,
+        search,
+        includeSoldOut: widget.sellerId != null,
+      );
       final flowers = matching.take(visibleFlowers).toList();
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: SizedBox(
-                  height: 44,
-                  child: TextField(
-                    controller: overviewSearch,
-                    style: const TextStyle(fontSize: 14),
-                    textInputAction: TextInputAction.search,
-                    decoration: const InputDecoration(
-                      hintText: 'Tìm hoa hoặc shop',
-                      prefixIcon: Icon(Icons.search_rounded, size: 21),
-                      contentPadding: EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      isDense: true,
-                    ),
-                    onChanged: (value) => setState(() {
-                      search = value.trim();
-                      visibleFlowers = 6;
-                    }),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              SizedBox(
-                width: 44,
-                height: 44,
-                child: IconButton(
-                  tooltip: 'Gợi ý chọn hoa bằng AI',
-                  style: IconButton.styleFrom(
-                    padding: const EdgeInsets.all(10),
-                    backgroundColor: Colors.white,
-                    foregroundColor: forest,
-                    side: const BorderSide(color: Color(0xFFD4E0D4)),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                  onPressed: state.busy ? null : openAdvisor,
-                  icon: const Icon(Icons.local_florist_outlined, size: 21),
-                ),
-              ),
-              const SizedBox(width: 8),
-              SizedBox(
-                width: 44,
-                height: 44,
-                child: IconButton(
-                  tooltip: 'Bộ lọc',
-                  style: IconButton.styleFrom(
-                    padding: const EdgeInsets.all(10),
-                    backgroundColor: Colors.white,
-                    foregroundColor: forest,
-                    side: const BorderSide(color: Color(0xFFD4E0D4)),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                  onPressed: state.busy ? null : () => openFilters(rows),
-                  icon: Icon(
-                    filters.active
-                        ? Icons.filter_alt_rounded
-                        : Icons.filter_list,
-                    size: 24,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              onPressed: () => Navigator.push<void>(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => CustomerKiosksPage(widget.api),
-                ),
-              ),
-              icon: const Icon(Icons.place_outlined),
-              label: const Text('Tìm kiosk'),
+          if (widget.sellerId == null &&
+              widget.initialSearch.isEmpty &&
+              search.isEmpty) ...[
+            const WorkspaceHero(
+              title: 'Một chút hoa,\nmột ngày vui',
+              subtitle: 'Dành cho bạn',
+              edgeToEdge: true,
             ),
-          ),
-          const SizedBox(height: 16),
-          if (flowers.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 32),
-              child: Text(
-                search.isEmpty && !filters.active
-                    ? 'Chưa có mẫu hoa nào.'
-                    : 'Không tìm thấy mẫu hoa phù hợp.',
-                textAlign: TextAlign.center,
-              ),
-            )
-          else
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final columns = constraints.maxWidth >= 700 ? 3 : 2;
-                final width =
-                    (constraints.maxWidth - (columns - 1) * 12) / columns;
-                return Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
+            const SizedBox(height: 16),
+          ],
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
                   children: [
-                    for (final row in flowers)
-                      SizedBox(
-                        width: width,
-                        child: CustomerFlowerCard(
-                          item: row,
-                          onOpen: state.busy
-                              ? null
-                              : () => preview(state, row, rows),
-                          onOrder: state.busy || !canCustomerPreorder(row)
-                              ? null
-                              : () => book(state, row, rows: rows),
+                    Expanded(
+                      child: SizedBox(
+                        height: 44,
+                        child: TextField(
+                          controller: overviewSearch,
+                          style: const TextStyle(fontSize: 14),
+                          textInputAction: TextInputAction.search,
+                          decoration: const InputDecoration(
+                            hintText: 'Tìm hoa hoặc shop',
+                            prefixIcon: Icon(Icons.search_rounded, size: 21),
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            isDense: true,
+                          ),
+                          onChanged: (value) => setState(() {
+                            search = value.trim();
+                            visibleFlowers = 6;
+                          }),
                         ),
                       ),
+                    ),
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: IconButton(
+                        tooltip: 'Gợi ý chọn hoa bằng AI',
+                        style: IconButton.styleFrom(
+                          padding: const EdgeInsets.all(10),
+                          backgroundColor: Colors.white,
+                          foregroundColor: forest,
+                          side: const BorderSide(color: Color(0xFFD4E0D4)),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        onPressed: state.busy ? null : openAdvisor,
+                        icon: const Icon(
+                          Icons.local_florist_outlined,
+                          size: 21,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: IconButton(
+                        tooltip: 'Bộ lọc',
+                        style: IconButton.styleFrom(
+                          padding: const EdgeInsets.all(10),
+                          backgroundColor: Colors.white,
+                          foregroundColor: forest,
+                          side: const BorderSide(color: Color(0xFFD4E0D4)),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        onPressed: state.busy ? null : () => openFilters(rows),
+                        icon: Icon(
+                          filters.active
+                              ? Icons.filter_alt_rounded
+                              : Icons.filter_list,
+                          size: 24,
+                        ),
+                      ),
+                    ),
                   ],
-                );
-              },
+                ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 40),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: () => Navigator.push<void>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => CustomerKiosksPage(widget.api),
+                      ),
+                    ),
+                    icon: const Icon(Icons.place_outlined),
+                    label: const Text('Tìm kiosk'),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                if (flowers.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 32),
+                    child: Text(
+                      search.isEmpty && !filters.active
+                          ? 'Chưa có mẫu hoa nào.'
+                          : 'Không tìm thấy mẫu hoa phù hợp.',
+                      textAlign: TextAlign.center,
+                    ),
+                  )
+                else
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final columns = constraints.maxWidth >= 700 ? 3 : 2;
+                      final width =
+                          (constraints.maxWidth - (columns - 1) * 12) / columns;
+                      return Wrap(
+                        spacing: 12,
+                        runSpacing: 12,
+                        children: [
+                          for (final row in flowers)
+                            SizedBox(
+                              width: width,
+                              child: CustomerFlowerCard(
+                                item: row,
+                                onShop:
+                                    state.busy ||
+                                        row['sellerId'] == null ||
+                                        row['sellerId'] == widget.sellerId
+                                    ? null
+                                    : () => openShop(row),
+                                onOpen: state.busy
+                                    ? null
+                                    : () => preview(state, row, rows),
+                                onOrder: state.busy || !canCustomerPreorder(row)
+                                    ? null
+                                    : () => book(state, row, rows: rows),
+                              ),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                if (matching.length > visibleFlowers) ...[
+                  const SizedBox(height: 12),
+                  TextButton(
+                    onPressed: state.busy
+                        ? null
+                        : () => setState(() => visibleFlowers += 6),
+                    child: const Text('Xem thêm mẫu hoa'),
+                  ),
+                ],
+              ],
             ),
-          if (matching.length > visibleFlowers) ...[
-            const SizedBox(height: 12),
-            TextButton(
-              onPressed: state.busy
-                  ? null
-                  : () => setState(() => visibleFlowers += 6),
-              child: const Text('Xem thêm mẫu hoa'),
-            ),
-          ],
+          ),
         ],
       );
     },
@@ -1103,13 +1182,24 @@ class _OrderDetailState extends State<OrderDetail> {
                         ),
                       );
                       if (!context.mounted) return;
-                      if (await confirm(
+                      await showPaymentQr(
                         context,
-                        'Mở trang thanh toán?',
-                        '${money(link['amount'])}\nNgười nhận: ${link['recipientName'] ?? 'Theo kênh đã xác minh'}',
-                      )) {
-                        await openSafeLink('${link['checkoutUrl']}');
-                      }
+                        link,
+                        checkStatus: () async {
+                          final latest = await load();
+                          if ([
+                                'PAID',
+                                'DISPENSING',
+                                'COMPLETED',
+                              ].contains(latest['orderStatus']) ||
+                              latest['paymentStatus'] == 'SUCCEEDED') {
+                            return QrPaymentStatus.paid;
+                          }
+                          return latest['orderStatus'] == 'AWAITING_PAYMENT'
+                              ? QrPaymentStatus.pending
+                              : QrPaymentStatus.closed;
+                        },
+                      );
                     }),
               icon: const Icon(Icons.qr_code_2, size: 18),
               label: const Text('Thanh toán qua payOS'),

@@ -4,6 +4,7 @@ import '../core/auth.dart';
 import '../core/models.dart';
 import '../ui/common.dart';
 import '../ui/brand.dart';
+import '../ui/workspace_style.dart';
 import 'account.dart';
 import 'auth_screens.dart';
 import 'chat.dart';
@@ -12,7 +13,6 @@ import 'orders.dart';
 import 'tasks.dart';
 import 'technician_iot_health.dart';
 import 'seller_overview.dart';
-import 'seller_tools.dart';
 
 class GuestWorkspace extends StatefulWidget {
   const GuestWorkspace(
@@ -33,6 +33,19 @@ class GuestWorkspace extends StatefulWidget {
 
 class _GuestWorkspaceState extends State<GuestWorkspace> {
   int selected = 0;
+  String? loginEmail, loginNotice;
+  int loginVersion = 0;
+
+  void _showLogin(String? email, String? notice) {
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    if (!mounted) return;
+    setState(() {
+      selected = 1;
+      loginEmail = email;
+      loginNotice = notice;
+      loginVersion++;
+    });
+  }
 
   Future<void> _promptOrder(
     BuildContext context,
@@ -46,6 +59,7 @@ class _GuestWorkspaceState extends State<GuestWorkspace> {
       title: 'Đăng nhập để đặt hoa',
       subtitle: '${valueOf(row, 'name')} · ${valueOf(row, 'shopName')}',
       onCancelled: widget.onClearPending,
+      onLogin: _showLogin,
     );
   }
 
@@ -57,6 +71,7 @@ class _GuestWorkspaceState extends State<GuestWorkspace> {
       title: 'Đăng nhập để nhắn shop',
       subtitle: valueOf(row, 'shopName'),
       onCancelled: widget.onClearPending,
+      onLogin: _showLogin,
     );
   }
 
@@ -71,12 +86,7 @@ class _GuestWorkspaceState extends State<GuestWorkspace> {
               TextButton(
                 onPressed: () {
                   widget.onClearPending?.call();
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute<void>(
-                      builder: (_) => LoginScreen(widget.auth, showBack: true),
-                    ),
-                  );
+                  _showLogin(null, null);
                 },
                 child: const Text(
                   'Đăng nhập',
@@ -97,7 +107,12 @@ class _GuestWorkspaceState extends State<GuestWorkspace> {
                 onGuestOrder: _promptOrder,
                 onGuestChat: _promptChat,
               )
-            : LoginScreen(widget.auth),
+            : LoginScreen(
+                widget.auth,
+                key: ValueKey(loginVersion),
+                initialEmail: loginEmail,
+                notice: loginNotice,
+              ),
       ),
     ),
     bottomNavigationBar: NavigationBar(
@@ -242,21 +257,21 @@ class _WorkspaceState extends State<Workspace> {
       };
     }
     return Scaffold(
-      drawer: user.role == AppRole.seller
-          ? _SellerOperationsDrawer(
-              api: api,
-              user: user,
-              onOpen: (title, page) {
-                Navigator.pop(context);
-                openPage(context, title, page);
-              },
-            )
-          : null,
       appBar: active == 0 || user.role == AppRole.seller
           ? AppBar(
-              centerTitle: true,
-              toolbarHeight: 64,
-              title: const BrandWordmark(height: 52),
+              centerTitle: false,
+              toolbarHeight: 60,
+              title: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  BrandWordmark(height: 40),
+                  SizedBox(width: 10),
+                  Text(
+                    'FloraBot',
+                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+                  ),
+                ],
+              ),
             )
           : null,
       body: SafeArea(
@@ -285,176 +300,6 @@ class _WorkspaceState extends State<Workspace> {
   }
 }
 
-class _SellerOperationsDrawer extends StatelessWidget {
-  const _SellerOperationsDrawer({
-    required this.api,
-    required this.user,
-    required this.onOpen,
-  });
-  final ApiClient api;
-  final Session user;
-  final void Function(String, Widget) onOpen;
-
-  @override
-  Widget build(BuildContext context) {
-    final entries = <(IconData, String, Widget Function())>[
-      (
-        Icons.local_florist_outlined,
-        'Mẫu hoa và phụ kiện',
-        () => _SellerSectionTabs(
-          labels: const ['Mẫu hoa', 'Phụ kiện'],
-          pages: [
-            () => ProductsPage(api, user),
-            () => AccessoriesPage(api, user),
-          ],
-        ),
-      ),
-      (
-        Icons.support_agent_outlined,
-        'Phản ánh chất lượng',
-        () => ComplaintsPage(api, user),
-      ),
-      (
-        Icons.people_outline,
-        'Nhân viên shop',
-        () => _SellerSectionTabs(
-          labels: const ['Nhân viên', 'Giao việc'],
-          pages: [
-            () => StaffManagementPage(api, user),
-            () => TasksPage(api, user),
-          ],
-        ),
-      ),
-      (
-        Icons.account_balance_outlined,
-        'Kênh thanh toán',
-        () => PaymentChannelPage(api, user),
-      ),
-      (
-        Icons.payments_outlined,
-        'Hoàn tiền trực tiếp',
-        () => SellerRefundsPage(api, user),
-      ),
-      (
-        Icons.insights_outlined,
-        'Doanh số và dự báo',
-        () => InsightsPage(api, user),
-      ),
-      (
-        Icons.event_repeat_outlined,
-        'Kỳ thuê kiosk',
-        () => _SellerSectionTabs(
-          labels: const ['Kỳ thuê & gia hạn', 'Chấm dứt thuê'],
-          pages: [
-            () => SubscriptionsPage(api, user),
-            () => TerminationsPage(api, user),
-          ],
-        ),
-      ),
-    ];
-    return Drawer(
-      backgroundColor: Colors.white,
-      child: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 8, 12),
-              child: Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'Vận hành shop',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                        color: forest,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Đóng menu',
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close_rounded, size: 22),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(8, 0, 8, 20),
-                children: [
-                  for (final entry in entries)
-                    ListTile(
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      minVerticalPadding: 14,
-                      leading: Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFEDF4EF),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Icon(entry.$1, size: 22, color: forest),
-                      ),
-                      trailing: const Icon(
-                        Icons.chevron_right_rounded,
-                        size: 20,
-                        color: Color(0xFF718478),
-                      ),
-                      title: Text(
-                        entry.$2,
-                        style: const TextStyle(fontSize: 15),
-                      ),
-                      onTap: () => onOpen(entry.$2, entry.$3()),
-                    ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SellerSectionTabs extends StatefulWidget {
-  const _SellerSectionTabs({required this.labels, required this.pages});
-  final List<String> labels;
-  final List<Widget Function()> pages;
-
-  @override
-  State<_SellerSectionTabs> createState() => _SellerSectionTabsState();
-}
-
-class _SellerSectionTabsState extends State<_SellerSectionTabs> {
-  int selected = 0;
-
-  @override
-  Widget build(BuildContext context) => DefaultTabController(
-    length: widget.labels.length,
-    child: Column(
-      children: [
-        TabBar(
-          labelColor: forest,
-          unselectedLabelColor: const Color(0xFF617568),
-          indicatorColor: forest,
-          dividerColor: Colors.transparent,
-          onTap: (index) => setState(() => selected = index),
-          tabs: [for (final label in widget.labels) Tab(text: label)],
-        ),
-        Expanded(
-          child: KeyedSubtree(
-            key: ValueKey(selected),
-            child: widget.pages[selected](),
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
 class OverviewPage extends StatelessWidget {
   const OverviewPage(this.api, this.session, this.navigate, {super.key});
   final ApiClient api;
@@ -474,36 +319,46 @@ class OverviewPage extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            PageTitle('Xin chào, ${session.name}', session.role.label),
+            WorkspaceHero(
+              title: session.role == AppRole.technician
+                  ? 'Công việc hôm nay'
+                  : 'Vận hành cửa hàng',
+              subtitle: 'Xin chào, ${session.name}',
+              image: session.role == AppRole.staff
+                  ? BrandImages.stock
+                  : BrandImages.hero,
+            ),
+            const SizedBox(height: 14),
             if (session.sellerStatus != null &&
                 session.sellerStatus != 'ACTIVE')
               InfoBox(
                 'Shop: ${statusText(session.sellerStatus)}',
                 warning: true,
               ),
-            RecordCard(
-              title: 'Công việc được giao',
-              onTap: () => navigate(1),
-              trailing: const Icon(Icons.assignment_outlined, color: forest),
+            WorkspaceActions(
+              actions: [
+                (
+                  icon: Icons.assignment_outlined,
+                  label: 'Công việc được giao',
+                  onTap: () => navigate(1),
+                ),
+                (
+                  icon: session.role == AppRole.technician
+                      ? Icons.handyman_outlined
+                      : Icons.chat_bubble_outline,
+                  label: session.role == AppRole.technician
+                      ? 'Lắp đặt kiosk'
+                      : 'Nhắn với chủ shop',
+                  onTap: () => navigate(2),
+                ),
+                if (session.role == AppRole.technician)
+                  (
+                    icon: Icons.sensors_outlined,
+                    label: 'Tình trạng thiết bị',
+                    onTap: () => navigate(3),
+                  ),
+              ],
             ),
-            RecordCard(
-              title: session.role == AppRole.technician
-                  ? 'Lắp đặt kiosk'
-                  : 'Nhắn với chủ shop',
-              onTap: () => navigate(2),
-              trailing: Icon(
-                session.role == AppRole.technician
-                    ? Icons.handyman_outlined
-                    : Icons.chat_bubble_outline,
-                color: forest,
-              ),
-            ),
-            if (session.role == AppRole.technician)
-              RecordCard(
-                title: 'Tình trạng thiết bị',
-                onTap: () => navigate(3),
-                trailing: const Icon(Icons.sensors_outlined, color: forest),
-              ),
             const SizedBox(height: 16),
             const Text(
               'Gần đây',

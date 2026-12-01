@@ -149,7 +149,7 @@ void main() {
   );
 
   testWidgets(
-    'payment uses exact renewal endpoint and refuses an unrelated checkout host',
+    'payment uses exact renewal endpoint and refuses a link without QR',
     (tester) async {
       final posts = <String>[];
       final api = ApiClient(
@@ -172,7 +172,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(posts, ['/api/sellers/shop/subscriptions/renewal/payment-link']);
       expect(
-        find.text('Liên kết thanh toán PayOS không hợp lệ.'),
+        find.text('Chưa có mã QR thanh toán hợp lệ. Vui lòng thử lại.'),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);

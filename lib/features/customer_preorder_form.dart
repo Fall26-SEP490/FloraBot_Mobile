@@ -920,6 +920,7 @@ class _CustomerPreorderFormPageState extends State<CustomerPreorderFormPage> {
         ),
         const SizedBox(height: 6),
         DropdownButtonFormField<String>(
+          dropdownColor: Colors.white,
           key: ValueKey('${_eligibleKiosks.length}-${selected?['kioskId']}'),
           initialValue: selected == null ? null : '${selected['kioskId']}',
           isExpanded: true,
@@ -1090,6 +1091,7 @@ class _CustomerPreorderFormPageState extends State<CustomerPreorderFormPage> {
                   ),
                   const SizedBox(height: 6),
                   DropdownButtonFormField<String>(
+                    dropdownColor: Colors.white,
                     key: const ValueKey('preorder-time-dropdown'),
                     initialValue: _pickupTime,
                     isExpanded: true,

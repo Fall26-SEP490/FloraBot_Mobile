@@ -17,6 +17,7 @@ class AccountPage extends StatelessWidget {
   final Session session;
   @override
   Widget build(BuildContext context) => ResourceView(
+    padding: const EdgeInsets.only(bottom: 24),
     load: () async {
       final data = await Future.wait<dynamic>([
         auth.api.get('/api/account/profile'),
@@ -304,7 +305,8 @@ class AccountPage extends StatelessWidget {
               ),
             ],
           ),
-          if (session.role == AppRole.customer)
+          if (session.role == AppRole.customer) ...[
+            const SizedBox(height: 16),
             OutlinedButton.icon(
               onPressed: () => Navigator.push<void>(
                 context,
@@ -322,34 +324,7 @@ class AccountPage extends StatelessWidget {
               icon: const Icon(Icons.storefront_outlined),
               label: const Text('Thuê kiosk / Mở shop'),
             ),
-          if (session.role == AppRole.customer)
-            TextButton(
-              onPressed: state.busy
-                  ? null
-                  : () => state.run(() async {
-                      if (!await confirm(
-                        context,
-                        'Đóng tài khoản?',
-                        'Thông tin định danh sẽ được xử lý theo chính sách. Lịch sử giao dịch cần thiết vẫn được giữ. Thao tác này chấm dứt quyền đăng nhập.',
-                      )) {
-                        return;
-                      }
-                      if (!context.mounted) return;
-                      final form =
-                          await askForm(context, 'Xác nhận đóng tài khoản', [
-                            const InputSpec(
-                              'password',
-                              'Mật khẩu hiện tại',
-                              secret: true,
-                            ),
-                          ]);
-                      if (form != null) {
-                        await api.post('/api/account/close', form);
-                        await auth.logout();
-                      }
-                    }),
-              child: const Text('Yêu cầu đóng tài khoản'),
-            ),
+          ],
         ],
       );
     },
@@ -367,6 +342,8 @@ class _ProfileSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Card(
     margin: EdgeInsets.zero,
+    color: Colors.white,
+    shape: const RoundedRectangleBorder(),
     clipBehavior: Clip.antiAlias,
     child: Padding(
       padding: padding,

@@ -128,6 +128,7 @@ class _TasksPageState extends State<TasksPage> {
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
+              dropdownColor: Colors.white,
               key: ValueKey(selectedKiosk),
               initialValue: selectedKiosk,
               isExpanded: true,

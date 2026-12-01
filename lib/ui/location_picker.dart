@@ -221,7 +221,10 @@ class _KioskLocationPickerState extends State<KioskLocationPicker> {
       mapReady = false;
   late bool selected = widget.initial != null;
   bool moved = false;
-  String? selectedAddress, searchError, mapError;
+  late String? selectedAddress = widget.initial == null
+      ? null
+      : widget.initialAddress;
+  String? searchError, mapError;
 
   @override
   void initState() {
@@ -480,6 +483,7 @@ class _KioskLocationPickerState extends State<KioskLocationPicker> {
                                       longitude: target.longitude,
                                     );
                                     selected = true;
+                                    selectedAddress = null;
                                     moved = false;
                                   });
                                 },
@@ -493,6 +497,7 @@ class _KioskLocationPickerState extends State<KioskLocationPicker> {
                                       longitude: target.longitude,
                                     );
                                     selected = true;
+                                    selectedAddress = null;
                                     predictions = [];
                                     searching = false;
                                     selecting = false;
@@ -567,8 +572,7 @@ class _KioskLocationPickerState extends State<KioskLocationPicker> {
                               ? null
                               : () => Navigator.pop<KioskLocation>(context, (
                                   point: point,
-                                  address:
-                                      selectedAddress ?? search.text.trim(),
+                                  address: selectedAddress,
                                 )),
                           child: const Text('Chọn vị trí này'),
                         ),

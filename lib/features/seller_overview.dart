@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import '../core/api.dart';
 import '../core/models.dart';
 import '../ui/common.dart';
+import '../ui/brand.dart';
+import 'seller_operations.dart';
+import '../ui/workspace_style.dart';
 import 'account.dart';
 import 'inventory.dart';
 import 'orders.dart';
@@ -128,13 +131,10 @@ class _SellerOverviewPageState extends State<SellerOverviewPage> {
 
   Widget card(List<Widget> children, {VoidCallback? onTap}) => Material(
     color: Colors.white,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(16),
-      side: const BorderSide(color: Color(0xFFDDE6DF)),
-    ),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.zero),
     child: InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.zero,
       child: Padding(
         padding: const EdgeInsets.all(18),
         child: Column(
@@ -211,10 +211,18 @@ class _SellerOverviewPageState extends State<SellerOverviewPage> {
     return RefreshIndicator(
       onRefresh: refresh,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        padding: const EdgeInsets.only(bottom: 24),
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
           if (refreshing) const LinearProgressIndicator(),
+          WorkspaceHero(
+            title: 'Cửa hàng của bạn',
+            subtitle: widget.session.name,
+            image: BrandImages.stock,
+            edgeToEdge: true,
+          ),
+          SellerOperationGrid(api: widget.api, user: widget.session),
+          const SizedBox(height: 10),
           card(
             [
               const Row(
@@ -241,7 +249,7 @@ class _SellerOverviewPageState extends State<SellerOverviewPage> {
                       ? 'Chưa có số liệu'
                       : money(report['grossPaid']),
                   style: const TextStyle(
-                    fontSize: 30,
+                    fontSize: 27,
                     fontWeight: FontWeight.w800,
                     color: forest,
                   ),
@@ -367,7 +375,7 @@ class _SellerOverviewPageState extends State<SellerOverviewPage> {
               );
             }),
           ]),
-          const SizedBox(height: 16),
+          const SizedBox(height: 10),
           card([
             heading('Đơn cần theo dõi', 'Tất cả đơn', () => widget.navigate(2)),
             const SizedBox(height: 6),
@@ -425,7 +433,7 @@ class _SellerOverviewPageState extends State<SellerOverviewPage> {
               );
             }),
           ]),
-          const SizedBox(height: 16),
+          const SizedBox(height: 10),
           card([
             const Text(
               'Cửa hàng của tôi',

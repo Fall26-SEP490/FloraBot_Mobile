@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
+import 'package:intl/intl.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'models.dart';
@@ -26,6 +27,41 @@ class ApiClient {
   final Uri base;
   final http.Client _transport;
   String? accessToken;
+  DateTime? _serverTime;
+  final Stopwatch _serverElapsed = Stopwatch();
+
+  // Sensor timestamps belong to the server clock, not the phone's wall clock.
+  DateTime get serverNow => _serverTime == null
+      ? DateTime.now().toUtc()
+      : _serverTime!.add(_serverElapsed.elapsed);
+
+  void _observeServerTime(http.Response response) {
+    final date = response.headers['date'];
+    if (date == null ||
+        response.statusCode < 200 ||
+        response.statusCode >= 300) {
+      return;
+    }
+    try {
+      _serverTime = DateFormat(
+        "EEE, dd MMM yyyy HH:mm:ss 'GMT'",
+        'en_US',
+      ).parseStrict(date, true);
+      _serverElapsed
+        ..reset()
+        ..start();
+    } on FormatException {
+      // Some local test servers omit a standard HTTP Date header.
+    }
+  }
+
+  bool telemetryIsFresh(Json? data) {
+    final observed = DateTime.tryParse('${data?['observedAt']}');
+    return data?['isFresh'] == true &&
+        observed != null &&
+        serverNow.difference(observed).inMilliseconds <= 45000;
+  }
+
   Future<void> Function()? refreshSession;
   int _generation = 0;
   void clearSession() {
@@ -124,6 +160,7 @@ class ApiClient {
       if (generation != _generation) {
         throw const ApiError(401, 'Phiên đã thay đổi.');
       }
+      _observeServerTime(response);
       if (textResponse &&
           response.statusCode >= 200 &&
           response.statusCode < 300) {

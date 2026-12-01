@@ -110,20 +110,24 @@ class CustomerFlowerCard extends StatelessWidget {
     required this.item,
     required this.onOpen,
     required this.onOrder,
+    this.onShop,
     super.key,
   });
   final Json item;
-  final VoidCallback? onOpen, onOrder;
+  final VoidCallback? onOpen, onOrder, onShop;
   @override
   Widget build(BuildContext context) {
     final soldOut = isCustomerFlowerSoldOut(item);
     final walkIn = isCustomerFlowerWalkIn(item);
     return Card(
+      color: soldOut ? const Color(0xFFFFF8F5) : Colors.white,
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: Color(0xFFE0E8DC)),
+        side: BorderSide(
+          color: soldOut ? const Color(0xFFF0D7CB) : const Color(0xFFE0E8DC),
+        ),
       ),
       child: InkWell(
         onTap: onOpen,
@@ -164,13 +168,19 @@ class CustomerFlowerCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 5),
-                  Text(
-                    valueOf(item, 'shopName'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFF617568),
+                  Semantics(
+                    button: onShop != null,
+                    child: InkWell(
+                      onTap: onShop,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Text(
+                          valueOf(item, 'shopName'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12, color: forest),
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -195,6 +205,8 @@ class CustomerFlowerCard extends StatelessWidget {
                 style: FilledButton.styleFrom(
                   backgroundColor: walkIn ? const Color(0xFFEAF3EC) : forest,
                   foregroundColor: walkIn ? forest : Colors.white,
+                  disabledBackgroundColor: const Color(0xFFF5E4DC),
+                  disabledForegroundColor: const Color(0xFF9C4930),
                   minimumSize: const Size(double.infinity, 44),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
@@ -232,11 +244,13 @@ class CustomerFlowerDetail extends StatelessWidget {
     required this.item,
     this.onChat,
     this.onReviews,
+    this.onShop,
     super.key,
   });
   final Json item;
   final VoidCallback? onChat;
   final VoidCallback? onReviews;
+  final VoidCallback? onShop;
 
   @override
   Widget build(BuildContext context) {
@@ -347,7 +361,41 @@ class CustomerFlowerDetail extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 10),
-            Text(valueOf(item, 'shopName')),
+            if (valueOf(item, 'shopName', '').trim().isNotEmpty)
+              InkWell(
+                onTap: onShop,
+                borderRadius: BorderRadius.circular(8),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(
+                        Icons.storefront_outlined,
+                        size: 20,
+                        color: forest,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          valueOf(item, 'shopName'),
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: forest,
+                          ),
+                        ),
+                      ),
+                      if (onShop != null)
+                        const Icon(
+                          Icons.chevron_right,
+                          size: 20,
+                          color: forest,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
             if (onReviews != null)
               TextButton.icon(
                 onPressed: onReviews,

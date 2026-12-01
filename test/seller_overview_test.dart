@@ -179,9 +179,20 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(find.text('Tổng doanh thu'), findsOneWidget);
         expect(find.text('1.250.000 đ'), findsNWidgets(2));
+        await tester.ensureVisible(find.text('Doanh thu từng kiosk'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Doanh thu từng kiosk'));
         await tester.pumpAndSettle();
-        expect(find.text('1.250.000 đ'), findsNWidgets(3));
+        expect(find.text('Kiosk HCM 12'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(ExpansionTile),
+            matching: find.text('1.250.000 đ'),
+          ),
+          findsOneWidget,
+        );
+        await tester.ensureVisible(find.text('Doanh thu từng kiosk'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Doanh thu từng kiosk'));
         await tester.pumpAndSettle();
         expect(calls.any((url) => url.endsWith('/preorders?page=2')), isTrue);

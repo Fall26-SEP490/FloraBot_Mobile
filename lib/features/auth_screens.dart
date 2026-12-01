@@ -21,6 +21,7 @@ Future<void> showGuestAuthPrompt(
   required String title,
   String? subtitle,
   VoidCallback? onCancelled,
+  void Function(String? email, String? notice)? onLogin,
 }) async {
   final choice = await showModalBottomSheet<String>(
     context: context,
@@ -73,6 +74,10 @@ Future<void> showGuestAuthPrompt(
   );
   if (!context.mounted) return;
   if (choice == 'login') {
+    if (onLogin != null) {
+      onLogin(null, title);
+      return;
+    }
     await Navigator.push(
       context,
       MaterialPageRoute<void>(
@@ -89,6 +94,10 @@ Future<void> showGuestAuthPrompt(
     );
     if (!context.mounted) return;
     if (verifiedEmail != null && verifiedEmail.isNotEmpty) {
+      if (onLogin != null) {
+        onLogin(verifiedEmail, title);
+        return;
+      }
       await Navigator.push(
         context,
         MaterialPageRoute<void>(
@@ -106,6 +115,22 @@ Future<void> showGuestAuthPrompt(
   }
   onCancelled?.call();
 }
+
+InputDecoration _authInput(String label, IconData icon, {Widget? suffix}) =>
+    InputDecoration(
+      labelText: label,
+      prefixIcon: Icon(icon, size: 21),
+      suffixIcon: suffix,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: Color(0xFFD0DED6)),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: forest, width: 1.5),
+      ),
+    );
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen(
@@ -172,140 +197,167 @@ class _LoginScreenState extends State<LoginScreen> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 520),
             child: SingleChildScrollView(
-              padding: EdgeInsets.fromLTRB(
-                20,
-                widget.showBack ? 12 : 24,
-                20,
-                24,
-              ),
+              padding: EdgeInsets.fromLTRB(0, widget.showBack ? 12 : 16, 0, 24),
               child: AutofillGroup(
                 child: Form(
                   key: formKey,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (!widget.showBack) ...[
-                        const BrandWordmark(),
-                        const SizedBox(height: 16),
-                        const LoginArtwork(),
-                        const SizedBox(height: 24),
-                      ],
-                      if (widget.notice != null) ...[
-                        InfoBox(widget.notice!),
-                        const SizedBox(height: 12),
-                      ],
-                      if (!widget.showBack)
-                        const Text(
-                          'Đăng nhập',
-                          style: TextStyle(
-                            fontSize: 28,
-                            height: 1.15,
-                            color: forest,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -.8,
-                          ),
-                        ),
-                      const SizedBox(height: 14),
-                      TextFormField(
-                        controller: email,
-                        keyboardType: TextInputType.emailAddress,
-                        autofillHints: const [AutofillHints.username],
-                        textInputAction: TextInputAction.next,
-                        autocorrect: false,
-                        decoration: const InputDecoration(
-                          labelText: 'Email',
-                          prefixIcon: Icon(Icons.alternate_email),
-                        ),
-                        validator: (v) => validEmail((v ?? '').trim())
-                            ? null
-                            : 'Nhập email hợp lệ.',
-                      ),
-                      const SizedBox(height: 14),
-                      TextFormField(
-                        controller: password,
-                        obscureText: obscure,
-                        autofillHints: const [AutofillHints.password],
-                        enableSuggestions: false,
-                        autocorrect: false,
-                        onFieldSubmitted: (_) => login(),
-                        decoration: InputDecoration(
-                          labelText: 'Mật khẩu',
-                          prefixIcon: const Icon(Icons.lock_outline),
-                          suffixIcon: IconButton(
-                            tooltip: obscure ? 'Hiện mật khẩu' : 'Ẩn mật khẩu',
-                            onPressed: () => setState(() => obscure = !obscure),
-                            icon: Icon(
-                              obscure
-                                  ? Icons.visibility_outlined
-                                  : Icons.visibility_off_outlined,
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 20),
+                        child: Row(
+                          children: [
+                            BrandWordmark(height: 42),
+                            SizedBox(width: 10),
+                            Text(
+                              'FloraBot',
+                              style: TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w700,
+                                color: forest,
+                              ),
                             ),
-                          ),
+                          ],
                         ),
-                        validator: (v) =>
-                            (v ?? '').isEmpty || utf8.encode(v!).length > 72
-                            ? 'Nhập mật khẩu hợp lệ.'
-                            : null,
                       ),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton(
-                          onPressed: busy
-                              ? null
-                              : () => Navigator.push(
-                                  context,
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => _PasswordRecoveryScreen(
-                                      widget.auth.api,
-                                      initialEmail: email.text.trim(),
-                                    ),
+                      const SizedBox(height: 14),
+                      const LoginArtwork(),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (!widget.showBack)
+                              const Text(
+                                'Đăng nhập',
+                                style: TextStyle(
+                                  fontSize: 28,
+                                  height: 1.15,
+                                  color: forest,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: -.8,
+                                ),
+                              ),
+                            const SizedBox(height: 14),
+                            TextFormField(
+                              controller: email,
+                              keyboardType: TextInputType.emailAddress,
+                              autofillHints: const [AutofillHints.username],
+                              textInputAction: TextInputAction.next,
+                              autocorrect: false,
+                              decoration: _authInput(
+                                'Email',
+                                Icons.alternate_email,
+                              ),
+                              validator: (v) => validEmail((v ?? '').trim())
+                                  ? null
+                                  : 'Nhập email hợp lệ.',
+                            ),
+                            const SizedBox(height: 14),
+                            TextFormField(
+                              controller: password,
+                              obscureText: obscure,
+                              autofillHints: const [AutofillHints.password],
+                              enableSuggestions: false,
+                              autocorrect: false,
+                              onFieldSubmitted: (_) => login(),
+                              decoration: _authInput(
+                                'Mật khẩu',
+                                Icons.lock_outline,
+                                suffix: IconButton(
+                                  tooltip: obscure
+                                      ? 'Hiện mật khẩu'
+                                      : 'Ẩn mật khẩu',
+                                  onPressed: () =>
+                                      setState(() => obscure = !obscure),
+                                  icon: Icon(
+                                    obscure
+                                        ? Icons.visibility_outlined
+                                        : Icons.visibility_off_outlined,
                                   ),
                                 ),
-                          child: const Text('Quên mật khẩu?'),
-                        ),
-                      ),
-                      if (error != null || widget.auth.error != null)
-                        InfoBox(error ?? widget.auth.error!, warning: true),
-                      const SizedBox(height: 8),
-                      FilledButton(
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size(0, 52),
-                        ),
-                        onPressed: busy ? null : login,
-                        child: busy
-                            ? const SizedBox(
-                                width: 22,
-                                height: 22,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
+                              ),
+                              validator: (v) =>
+                                  (v ?? '').isEmpty ||
+                                      utf8.encode(v!).length > 72
+                                  ? 'Nhập mật khẩu hợp lệ.'
+                                  : null,
+                            ),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton(
+                                onPressed: busy
+                                    ? null
+                                    : () => Navigator.push(
+                                        context,
+                                        MaterialPageRoute<void>(
+                                          builder: (_) =>
+                                              _PasswordRecoveryScreen(
+                                                widget.auth.api,
+                                                initialEmail: email.text.trim(),
+                                              ),
+                                        ),
+                                      ),
+                                child: const Text('Quên mật khẩu?'),
+                              ),
+                            ),
+                            if (error != null || widget.auth.error != null)
+                              InfoBox(
+                                error ?? widget.auth.error!,
+                                warning: true,
+                              ),
+                            const SizedBox(height: 8),
+                            FilledButton(
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size(0, 52),
+                              ),
+                              onPressed: busy ? null : login,
+                              child: busy
+                                  ? const SizedBox(
+                                      width: 22,
+                                      height: 22,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : const Text('Đăng nhập'),
+                            ),
+                            const SizedBox(height: 10),
+                            OutlinedButton(
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(0, 48),
+                                backgroundColor: Colors.white,
+                                side: const BorderSide(
+                                  color: Color(0xFF94A99E),
                                 ),
-                              )
-                            : const Text('Đăng nhập'),
-                      ),
-                      const SizedBox(height: 10),
-                      OutlinedButton(
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(0, 48),
-                          backgroundColor: Colors.white,
-                          side: const BorderSide(color: Color(0xFF94A99E)),
+                              ),
+                              onPressed: busy
+                                  ? null
+                                  : () async {
+                                      final verified =
+                                          await Navigator.push<String>(
+                                            context,
+                                            MaterialPageRoute<String>(
+                                              builder: (_) =>
+                                                  RegistrationScreen(
+                                                    widget.auth.api,
+                                                    initialEmail: email.text
+                                                        .trim(),
+                                                  ),
+                                            ),
+                                          );
+                                      if (verified != null &&
+                                          verified.isNotEmpty &&
+                                          mounted) {
+                                        email.text = verified;
+                                      }
+                                    },
+                              child: const Text('Tạo tài khoản'),
+                            ),
+                          ],
                         ),
-                        onPressed: busy
-                            ? null
-                            : () async {
-                                final verified = await Navigator.push<String>(
-                                  context,
-                                  MaterialPageRoute<String>(
-                                    builder: (_) =>
-                                        RegistrationScreen(widget.auth.api),
-                                  ),
-                                );
-                                if (verified != null &&
-                                    verified.isNotEmpty &&
-                                    mounted) {
-                                  email.text = verified;
-                                }
-                              },
-                        child: const Text('Tạo tài khoản'),
                       ),
                     ],
                   ),
@@ -507,16 +559,17 @@ Future<void> resetPassword(BuildContext context, ApiClient api) async {
 }
 
 class RegistrationScreen extends StatefulWidget {
-  const RegistrationScreen(this.api, {super.key});
+  const RegistrationScreen(this.api, {this.initialEmail, super.key});
   final ApiClient api;
+  final String? initialEmail;
   @override
   State<RegistrationScreen> createState() => _RegistrationScreenState();
 }
 
 class _RegistrationScreenState extends State<RegistrationScreen> {
   final formKey = GlobalKey<FormState>();
+  late final email = TextEditingController(text: widget.initialEmail ?? '');
   final name = TextEditingController(),
-      email = TextEditingController(),
       password = TextEditingController(),
       confirmPassword = TextEditingController(),
       code = TextEditingController();
@@ -584,7 +637,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Tạo tài khoản')),
+    appBar: AppBar(title: const Text('Đăng ký')),
     body: SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: Form(
@@ -592,48 +645,63 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const PageTitle(
-              'Thông tin đăng ký',
-              'Xác minh email để theo dõi đơn và nhận OTP lấy hoa.',
+            const Row(
+              children: [
+                BrandWordmark(height: 42),
+                SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Tạo tài khoản FloraBot',
+                    style: TextStyle(
+                      fontSize: 21,
+                      fontWeight: FontWeight.w700,
+                      color: forest,
+                    ),
+                  ),
+                ),
+              ],
             ),
-            TextFormField(
-              controller: name,
-              readOnly: challenge != null,
-              decoration: const InputDecoration(labelText: 'Họ tên'),
-              validator: (v) =>
-                  (v ?? '').trim().length < 2 ? 'Nhập họ tên.' : null,
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: email,
-              readOnly: challenge != null,
-              keyboardType: TextInputType.emailAddress,
-              decoration: const InputDecoration(labelText: 'Email đăng nhập'),
-              validator: (v) =>
-                  validEmail((v ?? '').trim()) ? null : 'Email chưa hợp lệ.',
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: password,
-              obscureText: true,
-              autofillHints: const [AutofillHints.newPassword],
-              readOnly: challenge != null,
-              decoration: const InputDecoration(
-                labelText: 'Mật khẩu (ít nhất 12 ký tự)',
-              ),
-              validator: (v) => validPassword(v ?? '')
-                  ? null
-                  : 'Tối thiểu 12 ký tự, tối đa 72 byte UTF-8.',
-            ),
+            const SizedBox(height: 24),
             if (challenge == null) ...[
+              TextFormField(
+                controller: name,
+                readOnly: challenge != null,
+                decoration: _authInput('Họ tên', Icons.person_outline),
+                validator: (v) =>
+                    (v ?? '').trim().length < 2 ? 'Nhập họ tên.' : null,
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: email,
+                readOnly: challenge != null,
+                keyboardType: TextInputType.emailAddress,
+                decoration: _authInput(
+                  'Email đăng nhập',
+                  Icons.alternate_email,
+                ),
+                validator: (v) =>
+                    validEmail((v ?? '').trim()) ? null : 'Email chưa hợp lệ.',
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: password,
+                obscureText: true,
+                autofillHints: const [AutofillHints.newPassword],
+                readOnly: challenge != null,
+                decoration: _authInput(
+                  'Mật khẩu (ít nhất 12 ký tự)',
+                  Icons.lock_outline,
+                ),
+                validator: (v) => validPassword(v ?? '')
+                    ? null
+                    : 'Tối thiểu 12 ký tự, tối đa 72 byte UTF-8.',
+              ),
               const SizedBox(height: 16),
               TextFormField(
                 controller: confirmPassword,
                 obscureText: true,
                 autofillHints: const [AutofillHints.newPassword],
-                decoration: const InputDecoration(
-                  labelText: 'Xác nhận mật khẩu',
-                ),
+                decoration: _authInput('Xác nhận mật khẩu', Icons.lock_outline),
                 validator: (value) {
                   if (value == null || value.isEmpty) {
                     return 'Nhập lại mật khẩu.';
@@ -642,14 +710,23 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                 },
               ),
             ] else ...[
-              const InfoBox(
-                'Kiểm tra email và nhập mã xác thực. Đây không phải mã nhận hoa.',
+              Text(
+                'Nhập mã 6 số đã gửi đến ${email.text.trim()}.',
+                style: const TextStyle(
+                  fontSize: 14,
+                  height: 1.5,
+                  color: forest,
+                ),
               ),
+              const SizedBox(height: 24),
               TextFormField(
                 controller: code,
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Mã xác thực email',
+                autofillHints: const [AutofillHints.oneTimeCode],
+                maxLength: 6,
+                decoration: _authInput(
+                  'Mã xác thực',
+                  Icons.verified_user_outlined,
                 ),
                 validator: (v) => RegExp(r'^\d{6}$').hasMatch((v ?? '').trim())
                     ? null
@@ -672,8 +749,8 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                 busy
                     ? 'Đang xử lý...'
                     : challenge == null
-                    ? 'Gửi mã xác thực'
-                    : 'Xác thực tài khoản',
+                    ? 'Đăng ký tài khoản'
+                    : 'Hoàn tất đăng ký',
               ),
             ),
           ],

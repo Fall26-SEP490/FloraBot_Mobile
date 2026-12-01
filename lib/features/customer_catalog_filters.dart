@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../core/models.dart';
 import '../ui/common.dart';
+import '../ui/customer_flower_card.dart';
 import '../ui/product_tags.dart';
 
 const customerPriceTiers = {
@@ -108,9 +109,11 @@ List<Json> uniqueCustomerFlowers(Iterable<Json> rows) {
 List<Json> filterCustomerFlowers(
   List<Json> rows,
   CustomerCatalogFilters filters,
-  String search,
-) => uniqueCustomerFlowers(
+  String search, {
+  bool includeSoldOut = false,
+}) => uniqueCustomerFlowers(
   rows.where((row) {
+    if (!includeSoldOut && isCustomerFlowerSoldOut(row)) return false;
     final price = row['price'];
     if (price is! num ||
         !price.isFinite ||
@@ -242,7 +245,7 @@ class _CustomerCatalogFilterSheetState
       'all': 'Tất cả loại hoa',
       for (final entry in productTagGroups['flower']!.entries)
         if ((flowerCounts[entry.key] ?? 0) > 0 || draft.flower == entry.key)
-          entry.key: '${entry.value} (${flowerCounts[entry.key] ?? 0})',
+          entry.key: entry.value,
     };
     Map<String, String> choices(String key, String all) => {
       'all': all,
@@ -255,7 +258,6 @@ class _CustomerCatalogFilterSheetState
     };
     final kiosks = choices('kioskName', 'Tất cả tủ kiosk');
     final shops = choices('shopName', 'Tất cả cửa hàng');
-    final hasStock = cards.any((row) => row['zone'] == 'WALK_IN');
     final hasPreorder = cards.any(
       (row) => row['zone'] == null || row['zone'] == 'PREORDER',
     );
@@ -307,16 +309,9 @@ class _CustomerCatalogFilterSheetState
                   field(
                     'Hình thức nhận hoa',
                     draft.availability,
-                    const {
-                      'all': 'Tất cả hình thức',
-                      'stock': 'Mua trực tiếp tại tủ',
-                      'custom': 'Đặt trước',
-                    },
+                    const {'all': 'Tất cả hình thức', 'custom': 'Đặt trước'},
                     (value) => draft = draft.copyWith(availability: value),
-                    disabled: {
-                      if (!hasStock) 'stock',
-                      if (!hasPreorder) 'custom',
-                    },
+                    disabled: {if (!hasPreorder) 'custom'},
                   ),
                   field(
                     'Khoảng giá',

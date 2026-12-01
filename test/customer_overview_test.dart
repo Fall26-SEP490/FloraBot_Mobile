@@ -188,7 +188,9 @@ void main() {
     ]) {
       expect(tester.getTopLeft(find.text(label)).dx, closeTo(filterLeft, 1));
     }
-    expect(find.text('Hoa hồng (1)'), findsOneWidget);
+    expect(find.text('Hoa hồng'), findsOneWidget);
+    expect(find.text('Hoa hồng (1)'), findsNothing);
+    expect(find.text('Mua trực tiếp tại tủ'), findsNothing);
     final priceChoice = find.widgetWithText(ChoiceChip, 'Dưới 300.000 đ');
     await tester.ensureVisible(priceChoice);
     await tester.tap(priceChoice);
@@ -279,13 +281,11 @@ void main() {
               .abs(),
           lessThan(2),
         );
-        expect(find.byType(CustomerFlowerCard), findsNWidgets(2));
+        expect(find.byType(CustomerFlowerCard), findsOneWidget);
         expect(requests.any((u) => u.path == '/api/member/preorders'), isFalse);
         expect(find.text('Cần chú ý trên trang này'), findsNothing);
         final first = find.byType(CustomerFlowerCard).first;
-        final second = find.byType(CustomerFlowerCard).last;
-        expect(tester.getTopLeft(first).dy, tester.getTopLeft(second).dy);
-        expect(tester.getSize(first).height, tester.getSize(second).height);
+        expect(find.text('Hướng dương tặng ngày tốt nghiệp'), findsNothing);
         expect(
           find.descendant(
             of: first,
@@ -300,42 +300,16 @@ void main() {
           ),
           findsOneWidget,
         );
-        final soldOutButton = find.descendant(
-          of: second,
-          matching: find.widgetWithText(FilledButton, 'Hết hàng'),
-        );
-        expect(soldOutButton, findsOneWidget);
-        expect(tester.widget<FilledButton>(soldOutButton).onPressed, isNull);
-        expect(
-          find.descendant(
-            of: second,
-            matching: find.byType(CustomerFlowerStatusBadge),
-          ),
-          findsOneWidget,
-        );
-        await tester.tap(find.text('Hướng dương tặng ngày tốt nghiệp'));
-        await tester.pumpAndSettle();
-        expect(find.byType(CustomerFlowerDetail), findsOneWidget);
-        expect(find.text('Mẫu này tạm hết hàng.'), findsOneWidget);
-        final detailSoldOut = find.descendant(
-          of: find.byType(CustomerFlowerDetail),
-          matching: find.widgetWithText(FilledButton, 'Hết hàng'),
-        );
-        expect(tester.widget<FilledButton>(detailSoldOut).onPressed, isNull);
-        expect(
-          find.widgetWithText(OutlinedButton, 'Nhắn shop'),
-          findsOneWidget,
-        );
-        await tester.tap(find.byType(BackButton));
-        await tester.pumpAndSettle();
         await tester.tap(find.text('Bó hồng pastel'));
         await tester.pumpAndSettle();
         expect(find.byType(CustomerFlowerDetail), findsOneWidget);
+        expect(find.text('Shop Hoa'), findsOneWidget);
+        expect(find.byIcon(Icons.storefront_outlined), findsOneWidget);
         expect(find.byType(BottomSheet), findsNothing);
         expect(find.byType(BackButton), findsOneWidget);
         await tester.tap(find.byType(BackButton));
         await tester.pumpAndSettle();
-        expect(find.byType(CustomerFlowerCard), findsNWidgets(2));
+        expect(find.byType(CustomerFlowerCard), findsOneWidget);
         await tester.tap(find.text('Bó hồng pastel'));
         await tester.pumpAndSettle();
         expect(find.textContaining('Kiosk Hòa Lạc'), findsOneWidget);

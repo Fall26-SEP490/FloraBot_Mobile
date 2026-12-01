@@ -53,9 +53,9 @@ class LoginArtwork extends StatelessWidget {
   const LoginArtwork({super.key});
   @override
   Widget build(BuildContext context) => ClipRRect(
-    borderRadius: BorderRadius.circular(24),
+    borderRadius: BorderRadius.zero,
     child: SizedBox(
-      height: 190,
+      height: 136,
       child: Stack(
         fit: StackFit.expand,
         children: [

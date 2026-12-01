@@ -64,13 +64,38 @@ class _FloraBotAppState extends State<FloraBotApp> with WidgetsBindingObserver {
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         theme: ThemeData(
           useMaterial3: true,
-          colorScheme: ColorScheme.fromSeed(seedColor: forest),
+          colorScheme: ColorScheme.fromSeed(
+            seedColor: forest,
+          ).copyWith(surface: Colors.white),
+          canvasColor: Colors.white,
+          dropdownMenuTheme: const DropdownMenuThemeData(
+            menuStyle: MenuStyle(
+              backgroundColor: WidgetStatePropertyAll(Colors.white),
+              surfaceTintColor: WidgetStatePropertyAll(Colors.transparent),
+              elevation: WidgetStatePropertyAll(3),
+              padding: WidgetStatePropertyAll(
+                EdgeInsets.symmetric(vertical: 4),
+              ),
+              side: WidgetStatePropertyAll(
+                BorderSide(color: Color(0xFFDCE5DF)),
+              ),
+              shape: WidgetStatePropertyAll(
+                RoundedRectangleBorder(
+                  borderRadius: BorderRadius.all(Radius.circular(8)),
+                ),
+              ),
+            ),
+          ),
+          popupMenuTheme: const PopupMenuThemeData(
+            color: Colors.white,
+            surfaceTintColor: Colors.transparent,
+          ),
           textTheme: const TextTheme(bodyLarge: TextStyle(fontSize: 14)),
-          scaffoldBackgroundColor: Colors.transparent,
+          scaffoldBackgroundColor: const Color(0xFFF5F8F7),
           appBarTheme: const AppBarTheme(
-            backgroundColor: paper,
-            surfaceTintColor: forest,
-            scrolledUnderElevation: 3,
+            backgroundColor: Colors.white,
+            surfaceTintColor: Colors.transparent,
+            scrolledUnderElevation: 0,
             foregroundColor: forest,
             elevation: 0,
             centerTitle: false,
@@ -127,13 +152,18 @@ class _FloraBotAppState extends State<FloraBotApp> with WidgetsBindingObserver {
           ),
           navigationBarTheme: const NavigationBarThemeData(
             backgroundColor: Colors.white,
-            indicatorColor: Color(0xFFE3EEDC),
+            indicatorColor: Color(0xFFDDEEE7),
+            height: 68,
+            labelTextStyle: WidgetStatePropertyAll(
+              TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+            ),
+            iconTheme: WidgetStatePropertyAll(IconThemeData(size: 23)),
           ),
         ),
         builder: (context, child) => ColoredBox(
           color: paper,
           child: FloralBackdrop(
-            decorated: session == null || session.role == AppRole.customer,
+            decorated: session == null,
             child: Stack(
               children: [
                 ?child,
