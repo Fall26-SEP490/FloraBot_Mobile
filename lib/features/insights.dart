@@ -412,12 +412,22 @@ class _InsightsPageState extends State<InsightsPage> {
           const Padding(
             padding: EdgeInsets.all(16),
             child: Text(
-              'Chọn tháng để xem số bó dự kiến.',
+              'Chọn tháng rồi bấm Xem dự báo để ước tính số bó bán trong cả tháng.',
               textAlign: TextAlign.center,
               style: TextStyle(color: Color(0xFF617568)),
             ),
           )
         else ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 14),
+            child: Text(
+              'Kỳ dự báo: tháng ${DateFormat('MM/yyyy').format(target)}',
+              style: const TextStyle(
+                fontWeight: FontWeight.w600,
+                color: forest,
+              ),
+            ),
+          ),
           if (warnings.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(4, 0, 4, 14),
@@ -455,7 +465,7 @@ class _InsightsPageState extends State<InsightsPage> {
                 status: Text(
                   product['forecastUnits'] == null
                       ? 'Chưa đủ dữ liệu'
-                      : 'Ước tính',
+                      : 'Dự kiến bán trong tháng',
                   style: const TextStyle(
                     fontSize: 12,
                     color: Color(0xFF925B0A),
@@ -465,7 +475,7 @@ class _InsightsPageState extends State<InsightsPage> {
               const SizedBox(height: 12),
               if (product['forecastUnits'] != null)
                 Text(
-                  '${NumberFormat('0.##', 'vi').format(product['forecastUnits'])} bó',
+                  '≈ ${NumberFormat.decimalPattern('vi').format((product['forecastUnits'] as num).round())} bó',
                   style: const TextStyle(
                     fontSize: 24,
                     fontWeight: FontWeight.w800,
@@ -473,27 +483,37 @@ class _InsightsPageState extends State<InsightsPage> {
                   ),
                 ),
               Text(
-                'Đã bán ${product['observedUnits'] ?? 0} bó · ${product['observedInvoiceCount'] ?? 0} hóa đơn',
+                'Lịch sử · ${product['observedUnits'] ?? 0} bó đã bán · ${product['observedInvoiceCount'] ?? 0} hóa đơn',
                 style: const TextStyle(fontSize: 12, color: Color(0xFF617568)),
               ),
-              if (valueOf(product, 'explanation', '').isNotEmpty)
+              if (product['forecastUnits'] != null ||
+                  valueOf(product, 'explanation', '').isNotEmpty)
                 ExpansionTile(
                   tilePadding: EdgeInsets.zero,
                   dense: true,
                   shape: const Border(),
                   collapsedShape: const Border(),
                   title: const Text(
-                    'Chi tiết dự báo',
+                    'Xem cách ước tính',
                     style: TextStyle(fontSize: 13, color: forest),
                   ),
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Text(
-                        valueOf(product, 'explanation'),
-                        style: const TextStyle(fontSize: 13, height: 1.5),
+                    if (valueOf(product, 'explanation', '').isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          valueOf(product, 'explanation'),
+                          style: const TextStyle(fontSize: 13, height: 1.5),
+                        ),
                       ),
-                    ),
+                    if (product['forecastUnits'] != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          'Giá trị trước khi làm tròn: ${NumberFormat('0.##', 'vi').format(product['forecastUnits'])} bó.',
+                          style: const TextStyle(fontSize: 13, height: 1.5),
+                        ),
+                      ),
                   ],
                 ),
             ]),

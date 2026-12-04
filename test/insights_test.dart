@@ -74,6 +74,13 @@ void main() {
                   'modelStatus': 'INSUFFICIENT_HISTORY',
                   'explanation': 'Cần thêm lịch sử bán hàng.',
                 },
+                {
+                  'name': 'Hoa đồng tiền',
+                  'observedUnits': 45,
+                  'observedInvoiceCount': 45,
+                  'forecastUnits': 3.96,
+                  'explanation': 'Ước tính theo ngày trong tuần.',
+                },
               ],
             });
           }),
@@ -101,6 +108,18 @@ void main() {
         expect(find.text('Chưa đủ dữ liệu'), findsOneWidget);
         expect(
           find.text('Dự báo chưa được kiểm chứng theo mùa hằng năm.'),
+          findsOneWidget,
+        );
+        final rounded = find.text('≈ 4 bó');
+        await tester.scrollUntilVisible(rounded, 200);
+        expect(rounded, findsOneWidget);
+        expect(find.text('Giá trị trước khi làm tròn: 3,96 bó.'), findsNothing);
+        final details = find.text('Xem cách ước tính').last;
+        await tester.ensureVisible(details);
+        await tester.tap(details);
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Giá trị trước khi làm tròn: 3,96 bó.'),
           findsOneWidget,
         );
         expect(find.textContaining('null bó'), findsNothing);
@@ -171,7 +190,10 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Kết quả cũ'), findsNothing);
-    expect(find.text('Chọn tháng để xem số bó dự kiến.'), findsOneWidget);
+    expect(
+      find.textContaining('Chọn tháng rồi bấm Xem dự báo'),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 }
