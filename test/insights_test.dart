@@ -107,19 +107,24 @@ void main() {
         );
         expect(find.text('Chưa đủ dữ liệu'), findsOneWidget);
         expect(
-          find.text('Dự báo chưa được kiểm chứng theo mùa hằng năm.'),
+          find.text(
+            'Các dịp lễ và nhu cầu từng năm có thể thay đổi, nên số bán thực tế có thể khác dự báo.',
+          ),
           findsOneWidget,
         );
         final rounded = find.text('≈ 4 bó');
         await tester.scrollUntilVisible(rounded, 200);
         expect(rounded, findsOneWidget);
-        expect(find.text('Giá trị trước khi làm tròn: 3,96 bó.'), findsNothing);
-        final details = find.text('Xem cách ước tính').last;
+        expect(
+          find.textContaining('Dùng con số này để tham khảo'),
+          findsNothing,
+        );
+        final details = find.text('Vì sao có kết quả này?').last;
         await tester.ensureVisible(details);
         await tester.tap(details);
         await tester.pumpAndSettle();
         expect(
-          find.text('Giá trị trước khi làm tròn: 3,96 bó.'),
+          find.textContaining('Dùng con số này để tham khảo'),
           findsOneWidget,
         );
         expect(find.textContaining('null bó'), findsNothing);

@@ -26,7 +26,7 @@ String forecastWarning(String message) {
     return 'Dự báo chỉ để tham khảo, có thể thấp hơn nhu cầu thực tế nếu từng hết hàng.';
   }
   if (message.startsWith('Annual seasonality is not validated')) {
-    return 'Dự báo chưa được kiểm chứng theo mùa hằng năm.';
+    return 'Các dịp lễ và nhu cầu từng năm có thể thay đổi, nên số bán thực tế có thể khác dự báo.';
   }
   if (message.startsWith('Some products have insufficient history')) {
     return 'Cần ít nhất 70 ngày dữ liệu và 10 ngày có đơn để dự báo.';
@@ -486,36 +486,27 @@ class _InsightsPageState extends State<InsightsPage> {
                 'Lịch sử · ${product['observedUnits'] ?? 0} bó đã bán · ${product['observedInvoiceCount'] ?? 0} hóa đơn',
                 style: const TextStyle(fontSize: 12, color: Color(0xFF617568)),
               ),
-              if (product['forecastUnits'] != null ||
-                  valueOf(product, 'explanation', '').isNotEmpty)
-                ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  dense: true,
-                  shape: const Border(),
-                  collapsedShape: const Border(),
-                  title: const Text(
-                    'Xem cách ước tính',
-                    style: TextStyle(fontSize: 13, color: forest),
-                  ),
-                  children: [
-                    if (valueOf(product, 'explanation', '').isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Text(
-                          valueOf(product, 'explanation'),
-                          style: const TextStyle(fontSize: 13, height: 1.5),
-                        ),
-                      ),
-                    if (product['forecastUnits'] != null)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Text(
-                          'Giá trị trước khi làm tròn: ${NumberFormat('0.##', 'vi').format(product['forecastUnits'])} bó.',
-                          style: const TextStyle(fontSize: 13, height: 1.5),
-                        ),
-                      ),
-                  ],
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                dense: true,
+                shape: const Border(),
+                collapsedShape: const Border(),
+                title: const Text(
+                  'Vì sao có kết quả này?',
+                  style: TextStyle(fontSize: 13, color: forest),
                 ),
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      product['forecastUnits'] == null
+                          ? 'Nếu mẫu có ít lịch sử bán, hãy chọn khoảng ngày dài hơn hoặc xem gợi ý bán theo dịp.'
+                          : 'Hệ thống dựa vào những ngày mẫu này có đơn và số bó đã bán trong khoảng lịch sử bạn chọn để ước tính cho cả tháng. Dùng con số này để tham khảo khi chuẩn bị hàng.',
+                      style: const TextStyle(fontSize: 13, height: 1.5),
+                    ),
+                  ),
+                ],
+              ),
             ]),
         ],
       ],
