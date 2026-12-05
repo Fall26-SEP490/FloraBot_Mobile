@@ -332,7 +332,7 @@ void main() {
     await tapModal(tester, find.text('Tự nạp hoa'));
     await tapModal(tester, find.byType(DropdownButtonFormField<String>).first);
     await tapModal(tester, find.text('S03').last);
-    await tester.enterText(find.byType(TextFormField), 'QR-THUC-TE');
+    expect(find.text('Mã QR trên bó hoa'), findsNothing);
     await tester.ensureVisible(find.text('Xác nhận'));
     await tester.tap(find.text('Xác nhận'));
     await tester.pumpAndSettle();
@@ -607,7 +607,7 @@ void main() {
 
   for (final requiresCode in [false, true]) {
     testWidgets(
-      'self fulfillment verifies access and actual QR, requiresCode=$requiresCode',
+      'self fulfillment verifies access without a client bouquet code, requiresCode=$requiresCode',
       (tester) async {
         bool ready = false;
         Json? fulfilled;
@@ -666,7 +666,7 @@ void main() {
         await tapModal(tester, dropdowns.first);
         expect(find.text('S04'), findsNothing);
         await tapModal(tester, find.text('S03').last);
-        await tester.enterText(find.byType(TextFormField), 'QR-BO-HOA-THUC-TE');
+        expect(find.text('Mã QR trên bó hoa'), findsNothing);
         await tapModal(tester, find.text('Xác nhận'));
         if (requiresCode) {
           expect(find.text('Mã OTP 6 số'), findsOneWidget);
@@ -684,11 +684,7 @@ void main() {
         expect(find.text('Xác nhận nạp hoa?'), findsOneWidget);
         await tester.tap(find.text('Xác nhận'));
         await tester.pumpAndSettle();
-        expect(fulfilled, {
-          'slotId': 'slot',
-          'qrCode': 'QR-BO-HOA-THUC-TE',
-          'loadingAccessId': 'access',
-        });
+        expect(fulfilled, {'slotId': 'slot', 'loadingAccessId': 'access'});
         expect(find.text('Sẵn sàng nhận'), findsOneWidget);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());

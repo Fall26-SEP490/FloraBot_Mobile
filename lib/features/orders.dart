@@ -816,7 +816,6 @@ class _OrderDetailState extends State<OrderDetail> {
       ? '/api/sellers/${widget.session.sellerId}/preorders'
       : '/api/member/preorders';
   DateTime? loadingExpiresAt;
-  String? loadingQr;
   Timer? clock;
   DateTime? nextOtpAt;
   @override
@@ -1444,12 +1443,6 @@ class _OrderDetailState extends State<OrderDetail> {
         choices: {for (final s in slots) '${s['id']}': valueOf(s, 'slotCode')},
       ),
       InputSpec(
-        'qrCode',
-        'Mã QR trên bó hoa',
-        initial: loadingQr ?? '',
-        minLength: 2,
-      ),
-      InputSpec(
         'operation',
         'Thao tác',
         initial: accessValid ? 'FULFILL' : 'OTP',
@@ -1460,11 +1453,6 @@ class _OrderDetailState extends State<OrderDetail> {
       ),
     ]);
     if (form == null || !mounted) return;
-    loadingQr = form['qrCode']!.trim();
-    if (loadingQr!.length > 120 ||
-        RegExp(r'[\x00-\x1F\x7F-\x9F]').hasMatch(loadingQr!)) {
-      throw const ApiError(400, 'Mã bó hoa quá dài.');
-    }
     final canFulfill =
         loadingId != null &&
         loadingSlotId == form['slotId'] &&
@@ -1510,19 +1498,17 @@ class _OrderDetailState extends State<OrderDetail> {
     if (!await confirm(
       context,
       'Xác nhận nạp hoa?',
-      'Ô ${slots.firstWhere((s) => s['id'] == form['slotId'])['slotCode']} · $loadingQr\nĐã đặt đúng bó hoa, đủ phụ kiện và đóng cửa ô.',
+      'Ô ${slots.firstWhere((s) => s['id'] == form['slotId'])['slotCode']}\nĐã đặt đúng bó hoa, đủ phụ kiện và đóng cửa ô.',
     )) {
       return;
     }
     await widget.api.post('$base/$id/fulfill', {
       'slotId': form['slotId'],
-      'qrCode': loadingQr,
       'loadingAccessId': loadingId,
     });
     loadingId = null;
     loadingSlotId = null;
     loadingExpiresAt = null;
-    loadingQr = null;
   });
 
   Json? pendingAssignment;
