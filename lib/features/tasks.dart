@@ -698,7 +698,6 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
       }
       await widget.api.post('$base/fulfill', {
         'slotId': form['slotId'],
-        'qrCode': 'FB-${const Uuid().v4()}',
         'loadingAccessId': accessId,
       });
       loadingAccess.remove(request);
