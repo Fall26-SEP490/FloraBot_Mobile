@@ -18,6 +18,25 @@ DateTime _today() {
 
 String _date(DateTime date) => DateFormat('yyyy-MM-dd').format(date);
 String _display(DateTime date) => DateFormat('dd/MM/yyyy').format(date);
+String _quantity(num value) => NumberFormat('#,##0.##', 'vi').format(value);
+
+DateTime _responseDate(Object? value, DateTime fallback) =>
+    (value is String ? DateTime.tryParse(value) : null) ?? fallback;
+
+class _SalesMonth {
+  _SalesMonth(this.month, DateTime historyStart, DateTime historyEnd)
+    : start = month.isBefore(historyStart) ? historyStart : month,
+      end = _lastDay(month).isAfter(historyEnd) ? historyEnd : _lastDay(month);
+
+  static DateTime _lastDay(DateTime month) =>
+      DateTime(month.year, month.month + 1, 0);
+
+  final DateTime month, start, end;
+  bool get covered => !start.isAfter(end);
+  bool get partial => start != month || end != _lastDay(month);
+  Map<Object, Json>? products;
+  bool failed = false;
+}
 
 String forecastWarning(String message) {
   if (message.startsWith(
@@ -46,10 +65,11 @@ class InsightsPage extends StatefulWidget {
 }
 
 class _InsightsPageState extends State<InsightsPage> {
-  late DateTime from = _today().subtract(const Duration(days: 365));
   late DateTime to = _today();
+  late DateTime from = DateTime(to.year - 2, to.month + 1);
   late DateTime target = DateTime(to.year, to.month + 1);
   Json? sales, forecast;
+  List<_SalesMonth> comparisonMonths = [];
   Object? salesError, forecastError;
   bool salesLoading = true, forecastLoading = false, exporting = false;
   int salesEpoch = 0, forecastEpoch = 0, tab = 0;
@@ -97,6 +117,7 @@ class _InsightsPageState extends State<InsightsPage> {
       forecastLoading = true;
       forecastError = null;
       forecast = null;
+      comparisonMonths = [];
     });
     try {
       final result = objectOf(
@@ -107,7 +128,23 @@ class _InsightsPageState extends State<InsightsPage> {
           'historyTo': _date(to),
         }),
       );
-      if (mounted && epoch == forecastEpoch) setState(() => forecast = result);
+      if (!mounted || epoch != forecastEpoch) return;
+      final start = _responseDate(result['historyStart'], from);
+      final end = _responseDate(result['historyEnd'], to);
+      final month = _responseDate(result['forecastStart'], target);
+      final comparisons = [
+        for (final yearsAgo in [2, 1])
+          _SalesMonth(DateTime(month.year - yearsAgo, month.month), start, end),
+      ];
+      setState(() {
+        forecast = result;
+        comparisonMonths = comparisons;
+      });
+      if (itemsOf(result['products'] ?? []).isNotEmpty) {
+        for (final comparison in comparisons.where((item) => item.covered)) {
+          unawaited(loadComparison(comparison, epoch));
+        }
+      }
     } catch (e) {
       if (mounted && epoch == forecastEpoch) setState(() => forecastError = e);
     } finally {
@@ -117,9 +154,31 @@ class _InsightsPageState extends State<InsightsPage> {
     }
   }
 
+  Future<void> loadComparison(_SalesMonth month, int epoch) async {
+    try {
+      final result = objectOf(
+        await widget.api.get(
+          '$base/seasonal-sales?from=${_date(month.start)}&to=${_date(month.end)}',
+        ),
+      );
+      final products = {
+        for (final item in itemsOf(result['products']))
+          if (item['productId'] != null) item['productId'] as Object: item,
+      };
+      if (mounted && epoch == forecastEpoch) {
+        setState(() => month.products = products);
+      }
+    } catch (_) {
+      if (mounted && epoch == forecastEpoch) {
+        setState(() => month.failed = true);
+      }
+    }
+  }
+
   void clearForecast() {
     forecastEpoch++;
     forecast = null;
+    comparisonMonths = [];
     forecastError = null;
     forecastLoading = false;
   }
@@ -495,22 +554,90 @@ class _InsightsPageState extends State<InsightsPage> {
                   'Vì sao có kết quả này?',
                   style: TextStyle(fontSize: 13, color: forest),
                 ),
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Text(
-                      product['forecastUnits'] == null
-                          ? 'Nếu mẫu có ít lịch sử bán, hãy chọn khoảng ngày dài hơn hoặc xem gợi ý bán theo dịp.'
-                          : 'Hệ thống dựa vào những ngày mẫu này có đơn và số bó đã bán trong khoảng lịch sử bạn chọn để ước tính cho cả tháng. Dùng con số này để tham khảo khi chuẩn bị hàng.',
-                      style: const TextStyle(fontSize: 13, height: 1.5),
-                    ),
-                  ),
-                ],
+                children: [forecastExplanation(product)],
               ),
             ]),
         ],
       ],
     );
+  }
+
+  Widget forecastExplanation(Json product) {
+    final historyStart = _responseDate(forecast?['historyStart'], from);
+    final historyEnd = _responseDate(forecast?['historyEnd'], to);
+    final units = product['observedUnits'] as num? ?? 0;
+    final orders = product['observedInvoiceCount'] as num? ?? 0;
+    final estimatedOrders = product['forecastInvoiceCount'] as num?;
+    final estimatedUnits = product['forecastUnits'] as num?;
+    const detailStyle = TextStyle(fontSize: 13, height: 1.5);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Dữ liệu dùng để dự báo: ${_display(historyStart)} – ${_display(historyEnd)}.',
+            style: detailStyle,
+          ),
+          Text(
+            'Mẫu này đã bán ${_quantity(units)} bó qua ${_quantity(orders)} đơn trong kỳ.',
+            style: detailStyle,
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Số bán cùng tháng của hai năm trước',
+            style: TextStyle(fontWeight: FontWeight.w600),
+          ),
+          for (final month in comparisonMonths)
+            Text(
+              _comparisonText(month, product['productId']),
+              style: detailStyle,
+            ),
+          const SizedBox(height: 8),
+          if (estimatedUnits == null)
+            const Text(
+              'Nếu mẫu có ít lịch sử bán, hãy chọn khoảng ngày dài hơn hoặc xem gợi ý bán theo dịp.',
+              style: detailStyle,
+            )
+          else ...[
+            const Text(
+              'Hệ thống ước tính số đơn trong tháng từ lịch sử bán, rồi nhân với số bó trung bình mỗi đơn.',
+              style: detailStyle,
+            ),
+            const Text(
+              'Số bó dự kiến = số đơn dự kiến × (số bó đã bán ÷ số đơn trong kỳ)',
+              style: detailStyle,
+            ),
+            if (estimatedOrders != null && orders > 0)
+              Text(
+                '${_quantity(estimatedOrders)} đơn × (${_quantity(units)} bó ÷ ${_quantity(orders)} đơn) ≈ ${_quantity(estimatedUnits)} bó',
+                style: detailStyle.copyWith(fontWeight: FontWeight.w700),
+              ),
+            const Text(
+              'Thẻ dự báo làm tròn đến số bó nguyên. Dùng con số này để tham khảo khi chuẩn bị hàng.',
+              style: detailStyle,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  String _comparisonText(_SalesMonth month, Object? productId) {
+    final label = 'Tháng ${month.month.month}/${month.month.year}';
+    if (!month.covered) return '$label · Ngoài kỳ dữ liệu';
+    if (month.failed) return '$label · Chưa tải được số bán';
+    final products = month.products;
+    if (products == null) return '$label · Đang tải số bán…';
+    if (productId == null) return '$label · Không có số bán theo mẫu';
+    final sale = products[productId];
+    final units = sale?['totalUnits'] as num? ?? 0;
+    final orders = sale?['totalInvoices'] as num? ?? 0;
+    final dates = month.partial
+        ? ' (${_display(month.start)} – ${_display(month.end)})'
+        : '';
+    return '$label$dates · ${_quantity(units)} bó · ${_quantity(orders)} đơn';
   }
 
   @override

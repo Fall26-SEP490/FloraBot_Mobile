@@ -45,11 +45,30 @@ void main() {
       (tester) async {
         Uri? salesUrl;
         Json? forecastBody;
+        final comparisonUrls = <Uri>[];
         final api = ApiClient(
           Uri.parse('https://example.test'),
           transport: MockClient((r) async {
             if (r.url.path.endsWith('/seasonal-advice')) return json([]);
             if (r.method == 'GET') {
+              if (forecastBody != null) {
+                comparisonUrls.add(r.url);
+                final firstYear = r.url.queryParameters['from'] == '2025-01-01';
+                return json({
+                  'products': [
+                    {
+                      'productId': 'other',
+                      'totalInvoices': 99,
+                      'totalUnits': 99,
+                    },
+                    {
+                      'productId': 'dong-tien',
+                      'totalInvoices': firstYear ? 6 : 9,
+                      'totalUnits': firstYear ? 8 : 12,
+                    },
+                  ],
+                });
+              }
               salesUrl = r.url;
               return json({
                 'totalInvoices': 8,
@@ -62,6 +81,9 @@ void main() {
             expect(r.url.path, '/api/sellers/shop/ai/seasonal-forecast');
             forecastBody = jsonDecode(r.body) as Json;
             return json({
+              'forecastStart': '2027-01-01',
+              'historyStart': '2025-01-01',
+              'historyEnd': '2026-12-06',
               'warnings': [
                 'Annual seasonality is not validated (14-day holdout).',
               ],
@@ -76,9 +98,11 @@ void main() {
                 },
                 {
                   'name': 'Hoa đồng tiền',
-                  'observedUnits': 45,
-                  'observedInvoiceCount': 45,
-                  'forecastUnits': 3.96,
+                  'productId': 'dong-tien',
+                  'observedUnits': 35,
+                  'observedInvoiceCount': 28,
+                  'forecastInvoiceCount': 2.39,
+                  'forecastUnits': 2.99,
                   'explanation': 'Ước tính theo ngày trong tuần.',
                 },
               ],
@@ -112,7 +136,7 @@ void main() {
           ),
           findsOneWidget,
         );
-        final rounded = find.text('≈ 4 bó');
+        final rounded = find.text('≈ 3 bó');
         await tester.scrollUntilVisible(rounded, 200);
         expect(rounded, findsOneWidget);
         expect(
@@ -125,6 +149,16 @@ void main() {
         await tester.pumpAndSettle();
         expect(
           find.textContaining('Dùng con số này để tham khảo'),
+          findsOneWidget,
+        );
+        expect(comparisonUrls.map((url) => url.queryParameters), [
+          {'from': '2025-01-01', 'to': '2025-01-31'},
+          {'from': '2026-01-01', 'to': '2026-01-31'},
+        ]);
+        expect(find.text('Tháng 1/2025 · 8 bó · 6 đơn'), findsOneWidget);
+        expect(find.text('Tháng 1/2026 · 12 bó · 9 đơn'), findsOneWidget);
+        expect(
+          find.text('2,39 đơn × (35 bó ÷ 28 đơn) ≈ 2,99 bó'),
           findsOneWidget,
         );
         expect(find.textContaining('null bó'), findsNothing);
