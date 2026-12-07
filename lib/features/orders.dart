@@ -516,6 +516,7 @@ class _OrdersPageState extends State<OrdersPage> {
           ('ATTENTION', 'Cần xử lý'),
           ('TRACKING', 'Đang theo dõi'),
           ('READY', 'Nhận tại tủ'),
+          ('STORE_PICKUP', 'Nhận tại shop'),
           ('COMPLETED', 'Hoàn tất'),
           ('CANCELLED', 'Hủy / Hết hạn'),
         ];
@@ -529,7 +530,10 @@ class _OrdersPageState extends State<OrdersPage> {
               row['state'] == 'QUOTED' &&
               !preorderQuoteExpired(row)) ||
           row['orderStatus'] == 'AWAITING_PAYMENT',
-    'READY' => row['orderStatus'] == 'PAID' && row['ready'] == true,
+    'READY' =>
+      row['state'] == 'ORDERED' && row['orderStatus'] == 'PAID' && row['ready'] == true,
+    'STORE_PICKUP' => ['RETRIEVAL_PENDING', 'STORE_PICKUP_READY']
+        .contains(preorderState(row)),
     'COMPLETED' => ['COMPLETED', 'REFUNDED'].contains(preorderState(row)),
     'CANCELLED' =>
       ['CANCELLED', 'REJECTED', 'EXPIRED'].contains(preorderState(row)) ||
