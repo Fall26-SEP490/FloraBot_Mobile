@@ -9,6 +9,7 @@ import 'tasks.dart';
 import 'insights.dart';
 import 'subscriptions.dart';
 import 'orders.dart';
+import 'preorder_retrievals.dart';
 
 class SellerOperationGrid extends StatelessWidget {
   const SellerOperationGrid({required this.api, required this.user, super.key});
@@ -74,6 +75,11 @@ class SellerOperationGrid extends StatelessWidget {
         Icons.event_note_outlined,
         'Đơn hàng đặt trước',
         () => OrdersPage(api, user),
+      ),
+      (
+        Icons.assignment_return_outlined,
+        'Thu hồi hoa quá hạn',
+        () => PreorderRetrievalsPage(api, user),
       ),
     ];
     return WorkspaceActions(
