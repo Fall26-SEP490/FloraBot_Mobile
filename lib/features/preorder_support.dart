@@ -9,11 +9,13 @@ String preorderState(Json row) {
   // for kiosk pickup.
   final requestState = '${row['state'] ?? ''}';
   if (requestState == 'RETRIEVAL_PENDING' ||
-      requestState == 'STORE_PICKUP_READY') {
+      requestState == 'STORE_PICKUP_READY' ||
+      requestState == 'STORE_PICKUP_REVIEW') {
     return requestState;
   }
   return '${row['orderStatus'] ?? row['state'] ?? ''}';
 }
+
 bool preorderClosed(Json row) => [
   'COMPLETED',
   'REFUNDED',
@@ -23,6 +25,11 @@ bool preorderClosed(Json row) => [
 ].contains(preorderState(row));
 bool preorderCanCancel(Json row, bool seller) =>
     !preorderClosed(row) &&
+    ![
+      'RETRIEVAL_PENDING',
+      'STORE_PICKUP_READY',
+      'STORE_PICKUP_REVIEW',
+    ].contains(preorderState(row)) &&
     (row['orderStatus'] == null
         ? ['REQUESTED', 'QUOTED'].contains(row['state'])
         : row['orderStatus'] == 'AWAITING_PAYMENT' ||
@@ -74,6 +81,7 @@ bool preorderCanSendOtp(Json row, [DateTime? now]) =>
     'EXPIRED': 'Hết hạn thanh toán',
     'RETRIEVAL_PENDING': 'Shop đang thu hồi hoa',
     'STORE_PICKUP_READY': 'Nhận tại cửa hàng',
+    'STORE_PICKUP_REVIEW': 'Shop đang xử lý việc nhận hoa',
   };
   final color = ['COMPLETED', 'REFUNDED', 'STORE_PICKUP_READY'].contains(code)
       ? forest

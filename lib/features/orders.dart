@@ -531,9 +531,14 @@ class _OrdersPageState extends State<OrdersPage> {
               !preorderQuoteExpired(row)) ||
           row['orderStatus'] == 'AWAITING_PAYMENT',
     'READY' =>
-      row['state'] == 'ORDERED' && row['orderStatus'] == 'PAID' && row['ready'] == true,
-    'STORE_PICKUP' => ['RETRIEVAL_PENDING', 'STORE_PICKUP_READY']
-        .contains(preorderState(row)),
+      row['state'] == 'ORDERED' &&
+          row['orderStatus'] == 'PAID' &&
+          row['ready'] == true,
+    'STORE_PICKUP' => [
+      'RETRIEVAL_PENDING',
+      'STORE_PICKUP_READY',
+      'STORE_PICKUP_REVIEW',
+    ].contains(preorderState(row)),
     'COMPLETED' => ['COMPLETED', 'REFUNDED'].contains(preorderState(row)),
     'CANCELLED' =>
       ['CANCELLED', 'REJECTED', 'EXPIRED'].contains(preorderState(row)) ||
@@ -919,9 +924,36 @@ class _OrderDetailState extends State<OrderDetail> {
               ),
               PreorderStepper(order),
               const SizedBox(height: 12),
-              InventoryField('Lịch nhận', dateText(order['pickupAt'])),
-              if (order['pickupBefore'] != null)
-                InventoryField('Nhận trước', dateText(order['pickupBefore'])),
+              if (status == 'STORE_PICKUP_READY') ...[
+                InventoryField(
+                  'Địa chỉ cửa hàng',
+                  valueOf(order, 'storePickupAddress'),
+                ),
+                InventoryField('Giờ nhận', valueOf(order, 'storePickupHours')),
+                InventoryField(
+                  'Nhận trước',
+                  dateText(order['storePickupBefore']),
+                ),
+                if (!owner && order['storePickupCode'] != null)
+                  InventoryField(
+                    'Mã nhận tại shop',
+                    '${order['storePickupCode']}',
+                  ),
+              ] else if (status == 'RETRIEVAL_PENDING')
+                const Text('Hãy chờ shop xác nhận hoa đã về cửa hàng.')
+              else if (status == 'STORE_PICKUP_REVIEW')
+                const Text('Liên hệ shop để được hướng dẫn xử lý đơn.')
+              else if (status == 'COMPLETED' &&
+                  order['storePickupAddress'] != null)
+                InventoryField(
+                  'Đã nhận tại cửa hàng',
+                  valueOf(order, 'storePickupAddress'),
+                )
+              else ...[
+                InventoryField('Lịch nhận', dateText(order['pickupAt'])),
+                if (order['pickupBefore'] != null)
+                  InventoryField('Nhận trước', dateText(order['pickupBefore'])),
+              ],
               if (order['payBefore'] != null && status == 'AWAITING_PAYMENT')
                 InventoryField('Hạn trả tiền', dateText(order['payBefore'])),
               if (order['quoteExpiresAt'] != null && order['state'] == 'QUOTED')
