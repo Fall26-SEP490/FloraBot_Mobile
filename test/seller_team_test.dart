@@ -141,34 +141,26 @@ void main() {
   );
 
   testWidgets(
-    'seller delivery creation reuses idempotency key after uncertain response',
+    'seller tasks screen hides legacy generic task creation button',
     (tester) async {
-      tester.view.physicalSize = const Size(400, 900);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final keys = <String?>[];
-      Json? payload;
       final api = ApiClient(
         Uri.parse('https://example.test'),
         transport: MockClient((request) async {
-          if (request.url.path.endsWith('/staff-delivery-scopes')) {
-            return json([
-              {'kioskId': 'k', 'kioskName': 'Kiosk 12', 'address': 'Hà Nội'},
-            ]);
-          }
-          if (request.url.path.endsWith('/staff')) {
-            return json([
-              {'id': 'staff', 'name': 'Nhân viên A'},
-            ]);
-          }
-          if (request.method == 'POST') {
-            expect(request.url.path, '/api/me/staff-tasks');
-            keys.add(request.headers['Idempotency-Key']);
-            payload = objectOf(jsonDecode(request.body));
-            return keys.length == 1 ? json({}, 503) : json({'id': 'task'}, 201);
-          }
-          return json({'items': [], 'page': 1, 'hasMore': false});
+          expect(request.method, 'GET');
+          return json({
+            'items': [
+              {
+                'id': 'task-1',
+                'kioskName': 'Kiosk 12',
+                'assigneeName': 'Nhân viên A',
+                'status': 'ASSIGNED',
+                'workType': 'INVENTORY_MAINTENANCE',
+                'instructions': 'Nạp bó hồng đỏ vào ô S01.',
+              },
+            ],
+            'page': 1,
+            'hasMore': false,
+          });
         }),
       );
       addTearDown(api.dispose);
@@ -176,40 +168,9 @@ void main() {
         MaterialApp(home: Scaffold(body: SellerTasksPage(api, seller))),
       );
       await tester.pumpAndSettle();
-      for (var attempt = 0; attempt < 2; attempt++) {
-        await tester.tap(find.byTooltip('Giao việc mới'));
-        await tester.pump(const Duration(milliseconds: 400));
-        await tester.pump(const Duration(milliseconds: 400));
-        if (attempt == 0) {
-          final selectors = find.byType(DropdownButtonFormField<String>);
-          await tester.tap(selectors.at(0));
-          await tester.pump(const Duration(milliseconds: 400));
-          await tester.tap(find.text('Nhân viên A').last);
-          await tester.pump(const Duration(milliseconds: 400));
-          await tester.tap(selectors.at(1));
-          await tester.pump(const Duration(milliseconds: 400));
-          await tester.tap(find.text('Kiosk 12 · Hà Nội').last);
-          await tester.pump(const Duration(milliseconds: 400));
-          await tester.enterText(
-            find.byType(TextFormField),
-            'Giao hoa và kiểm tra tại tủ',
-          );
-          FocusManager.instance.primaryFocus?.unfocus();
-        }
-        final submit = find.widgetWithText(FilledButton, 'Giao công việc');
-        await tester.ensureVisible(submit);
-        await tester.pump(const Duration(milliseconds: 400));
-        await tester.tap(submit);
-        await tester.pumpAndSettle();
-      }
-      expect(payload, {
-        'assigneeId': 'staff',
-        'kioskId': 'k',
-        'instructions': 'Giao hoa và kiểm tra tại tủ',
-      });
-      expect(keys.length, 2);
-      expect(keys.first, isNotNull);
-      expect(keys.first, keys.last);
+      expect(find.byTooltip('Giao việc mới'), findsNothing);
+      expect(find.text('Kiosk 12'), findsOneWidget);
+      expect(find.text('Phụ trách: Nhân viên A'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },

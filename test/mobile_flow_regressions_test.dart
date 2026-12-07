@@ -98,6 +98,93 @@ void main() {
     });
   }
 
+  testWidgets('staff sees fixed assigned preorder and slot without selectors', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final staff = Session.fromJson({
+      'id': 'staff',
+      'name': 'Nhân viên',
+      'role': 'SELLER_STAFF',
+      'sellerId': 'shop',
+    });
+    final posts = <String, Json>{};
+    final api = ApiClient(
+      Uri.parse('https://example.test'),
+      transport: MockClient((request) async {
+        if (request.method == 'POST') {
+          posts[request.url.path] = objectOf(jsonDecode(request.body));
+          if (request.url.path.endsWith('/loading-access')) {
+            return json({'id': 'access-1', 'requiresCode': false});
+          }
+          return json({'requestId': 'req-1', 'bouquetId': 'b-1'});
+        }
+        switch (request.url.path) {
+          case '/api/staff/tasks/task':
+            return json({
+              'status': 'IN_PROGRESS',
+              'kioskStatus': 'ONLINE',
+              'history': [],
+            });
+          case '/api/staff/tasks/task/inventory-maintenance':
+            return http.Response('{}', 404);
+          case '/api/staff/tasks/task/preorders':
+            return json({
+              'preorders': [
+                {
+                  'requestId': 'req-1',
+                  'orderCode': 'ORD-01',
+                  'productName': 'Bó hồng đỏ',
+                  'pickupAt': '2026-12-08T08:00:00Z',
+                },
+              ],
+              'slots': [
+                {'id': 'slot-p02', 'slotCode': 'P02', 'zone': 'PREORDER'},
+              ],
+            });
+          case '/api/staff/tasks/task/stock':
+            return json({'products': [], 'slots': [], 'actions': []});
+          default:
+            throw StateError('Unexpected request: ${request.url.path}');
+        }
+      }),
+    );
+    addTearDown(api.dispose);
+    await tester.pumpWidget(
+      host(
+        TaskDetailPage(api, staff, {
+          'id': 'task',
+          'kind': 'DELIVERY',
+          'kioskName': 'Kiosk 17',
+          'status': 'IN_PROGRESS',
+        }),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Nạp hoa cho đơn đặt trước'), findsOneWidget);
+    expect(find.text('ORD-01 · Bó hồng đỏ'), findsOneWidget);
+    expect(find.textContaining('Ô PREORDER: P02'), findsOneWidget);
+    expect(find.text('Nạp hoa bán tại tủ'), findsNothing);
+    expect(find.byType(DropdownButtonFormField<String>), findsNothing);
+
+    await tester.tap(find.text('Mở ô P02 để nạp hoa'));
+    await tester.pumpAndSettle();
+    expect(posts['/api/staff/tasks/task/preorders/req-1/loading-access'], {
+      'slotId': 'slot-p02',
+    });
+
+    await tester.tap(find.text('Xác nhận đã nạp vào ô P02'));
+    await tester.pumpAndSettle();
+    expect(posts['/api/staff/tasks/task/preorders/req-1/fulfill'], {
+      'slotId': 'slot-p02',
+      'loadingAccessId': 'access-1',
+    });
+    await tester.pumpWidget(const SizedBox());
+  });
+
   test('quote follows backend price and pickup boundaries', () {
     final now = DateTime.utc(2026, 11, 27, 8);
     for (final amount in ['abc', '0', '999', '100000001']) {
