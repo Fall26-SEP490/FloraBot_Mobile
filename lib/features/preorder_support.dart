@@ -3,7 +3,17 @@ import '../core/api.dart';
 import '../core/models.dart';
 import '../ui/common.dart';
 
-String preorderState(Json row) => '${row['orderStatus'] ?? row['state'] ?? ''}';
+String preorderState(Json row) {
+  // A retrieved preorder remains a paid order, but its customer-facing state
+  // must take precedence over PAID so it is not incorrectly shown as ready
+  // for kiosk pickup.
+  final requestState = '${row['state'] ?? ''}';
+  if (requestState == 'RETRIEVAL_PENDING' ||
+      requestState == 'STORE_PICKUP_READY') {
+    return requestState;
+  }
+  return '${row['orderStatus'] ?? row['state'] ?? ''}';
+}
 bool preorderClosed(Json row) => [
   'COMPLETED',
   'REFUNDED',
@@ -62,8 +72,10 @@ bool preorderCanSendOtp(Json row, [DateTime? now]) =>
     'CANCELLED': 'Đã hủy',
     'REJECTED': 'Đã từ chối',
     'EXPIRED': 'Hết hạn thanh toán',
+    'RETRIEVAL_PENDING': 'Shop đang thu hồi hoa',
+    'STORE_PICKUP_READY': 'Nhận tại cửa hàng',
   };
-  final color = ['COMPLETED', 'REFUNDED'].contains(code)
+  final color = ['COMPLETED', 'REFUNDED', 'STORE_PICKUP_READY'].contains(code)
       ? forest
       : ['CANCELLED', 'REJECTED', 'EXPIRED', 'DISPENSE_FAILED'].contains(code)
       ? const Color(0xFFB42318)
