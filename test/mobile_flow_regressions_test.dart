@@ -23,6 +23,81 @@ final technician = Session.fromJson({
 Widget host(Widget child) => MaterialApp(home: Scaffold(body: child));
 
 void main() {
+  for (final action in ['LOAD', 'REMOVE', 'REPLACE']) {
+    testWidgets('staff sees only the flowers assigned for $action', (
+      tester,
+    ) async {
+      final staff = Session.fromJson({
+        'id': 'staff',
+        'name': 'Nhân viên',
+        'role': 'SELLER_STAFF',
+        'sellerId': 'shop',
+      });
+      final hasCurrent = action != 'LOAD';
+      final hasTarget = action != 'REMOVE';
+      final api = ApiClient(
+        Uri.parse('https://example.test'),
+        transport: MockClient((request) async {
+          switch (request.url.path) {
+            case '/api/staff/tasks/task':
+              return json({'status': 'ASSIGNED', 'history': []});
+            case '/api/staff/tasks/task/inventory-maintenance':
+              return json({
+                'action': action,
+                'slotCode': 'S01',
+                if (hasCurrent) ...{
+                  'expectedBouquetId': 'bouquet',
+                  'currentFlowerName': 'Hồng đỏ',
+                  'currentFlowerPhoto': 'https://example.test/current.jpg',
+                },
+                if (hasTarget) ...{
+                  'productId': 'design',
+                  'targetFlowerName': 'Tulip vàng',
+                  'targetFlowerPhoto': 'https://example.test/target.jpg',
+                },
+              });
+            default:
+              throw StateError('Unexpected request: ${request.url.path}');
+          }
+        }),
+      );
+      addTearDown(api.dispose);
+      await tester.pumpWidget(
+        host(
+          TaskDetailPage(api, staff, {
+            'id': 'task',
+            'kind': 'DELIVERY',
+            'kioskName': 'Kiosk 17',
+            'status': 'ASSIGNED',
+          }),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Thao tác ô S01'), findsOneWidget);
+      expect(
+        find.text('Bó hoa cần lấy ra'),
+        hasCurrent ? findsOneWidget : findsNothing,
+      );
+      expect(find.text('Hồng đỏ'), hasCurrent ? findsOneWidget : findsNothing);
+      expect(
+        find.text('Mẫu hoa cần nạp'),
+        hasTarget ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.text('Tulip vàng'),
+        hasTarget ? findsOneWidget : findsNothing,
+      );
+      final imageUrls = tester
+          .widgetList<Image>(find.byType(Image))
+          .map((image) => (image.image as NetworkImage).url);
+      expect(imageUrls, [
+        if (hasCurrent) 'https://example.test/current.jpg',
+        if (hasTarget) 'https://example.test/target.jpg',
+      ]);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   test('quote follows backend price and pickup boundaries', () {
     final now = DateTime.utc(2026, 11, 27, 8);
     for (final amount in ['abc', '0', '999', '100000001']) {

@@ -455,6 +455,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                   InfoBox(
                     'Thao tác: $inventoryAction\nTiến độ: ${statusText(inventory['sessionStage'])}\nThao tác tại đúng ô tủ được giao.',
                   ),
+                  _AssignedInventoryFlowers(inventory),
                   if (active && inventory['sessionStage'] == null)
                     FilledButton(
                       onPressed: state.busy
@@ -704,6 +705,66 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
       if (mounted) message(context, 'Máy chủ đã xác nhận kết quả nạp.');
     }
   });
+}
+
+class _AssignedInventoryFlowers extends StatelessWidget {
+  const _AssignedInventoryFlowers(this.inventory);
+
+  final Json inventory;
+
+  @override
+  Widget build(BuildContext context) {
+    final flowers = [
+      (
+        title: 'Bó hoa cần lấy ra',
+        name: valueOf(
+          inventory,
+          'currentFlowerName',
+          valueOf(inventory, 'expectedBouquetId', ''),
+        ),
+        photo: valueOf(inventory, 'currentFlowerPhoto', ''),
+      ),
+      (
+        title: 'Mẫu hoa cần nạp',
+        name: valueOf(
+          inventory,
+          'targetFlowerName',
+          valueOf(inventory, 'productId', ''),
+        ),
+        photo: valueOf(inventory, 'targetFlowerPhoto', ''),
+      ),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final flower in flowers)
+          if (flower.name.isNotEmpty)
+            RecordCard(
+              title: flower.title,
+              subtitle: flower.name,
+              trailing: flower.photo.isEmpty
+                  ? null
+                  : Padding(
+                      padding: const EdgeInsets.only(left: 12),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.network(
+                          flower.photo,
+                          width: 64,
+                          height: 64,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => const SizedBox(
+                            width: 64,
+                            height: 64,
+                            child: Icon(Icons.local_florist_outlined),
+                          ),
+                        ),
+                      ),
+                    ),
+            ),
+      ],
+    );
+  }
 }
 
 class InstallationsPage extends StatelessWidget {
