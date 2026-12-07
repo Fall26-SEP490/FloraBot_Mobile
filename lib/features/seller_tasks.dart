@@ -1,7 +1,5 @@
-import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
-import 'package:uuid/uuid.dart';
 import '../core/api.dart';
 import '../core/models.dart';
 import '../ui/common.dart';
@@ -48,77 +46,7 @@ class SellerTasksPage extends StatefulWidget {
 class _SellerTasksPageState extends State<SellerTasksPage> {
   int page = 1;
   String query = '', filter = '';
-  String? attemptId, signature;
-  Json? draft;
   String get seller => '/api/sellers/${widget.session.sellerId}';
-
-  Future<void> create(ResourceViewState state) => state.run(() async {
-    final data = await Future.wait([
-      widget.api.get('$seller/staff'),
-      widget.api.get('$seller/staff-delivery-scopes'),
-    ]);
-    final staff = itemsOf(data[0]), scopes = itemsOf(data[1]);
-    if (!mounted) return;
-    if (staff.isEmpty || scopes.isEmpty) {
-      message(
-        context,
-        staff.isEmpty
-            ? 'Chưa có nhân viên đang hoạt động.'
-            : 'Chưa có kiosk đủ điều kiện giao hoa.',
-      );
-      return;
-    }
-    final form = await askForm(context, 'Giao công việc', [
-      InputSpec(
-        'assigneeId',
-        'Nhân viên phụ trách',
-        initial: '${draft?['assigneeId'] ?? ''}',
-        choices: {for (final s in staff) '${s['id']}': valueOf(s, 'name')},
-      ),
-      InputSpec(
-        'kioskId',
-        'Tủ giao hoa',
-        initial: '${draft?['kioskId'] ?? ''}',
-        choices: {
-          for (final s in scopes)
-            '${s['kioskId']}': '${s['kioskName']} · ${s['address']}',
-        },
-      ),
-      InputSpec(
-        'instructions',
-        'Hướng dẫn công việc',
-        initial: '${draft?['instructions'] ?? ''}',
-        minLength: 10,
-        lines: 3,
-      ),
-    ], submitLabel: 'Giao công việc');
-    if (form == null) return;
-    if (form['instructions']!.length > 2000) {
-      throw const ApiError(400, 'Hướng dẫn tối đa 2.000 ký tự.');
-    }
-    draft = Map<String, dynamic>.from(form);
-    final key = jsonEncode(form);
-    if (signature != key) {
-      signature = key;
-      attemptId = const Uuid().v4();
-    }
-    try {
-      await widget.api.request(
-        'POST',
-        '/api/me/staff-tasks',
-        body: draft,
-        idempotencyKey: attemptId,
-      );
-      attemptId = signature = null;
-      draft = null;
-    } on ApiError catch (error) {
-      if ([400, 403, 404, 409, 422].contains(error.status)) {
-        attemptId = signature = null;
-      }
-      rethrow;
-    }
-    if (mounted) message(context, 'Đã giao công việc.');
-  });
 
   @override
   Widget build(BuildContext context) => ResourceView(
@@ -146,8 +74,6 @@ class _SellerTasksPageState extends State<SellerTasksPage> {
               filter = value;
               page = 1;
             }),
-            createLabel: 'Giao việc mới',
-            onCreate: state.busy ? null : () => create(state),
           ),
           if (rows.isEmpty)
             const Padding(

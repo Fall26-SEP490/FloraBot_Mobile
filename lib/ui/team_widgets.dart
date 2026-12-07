@@ -39,11 +39,12 @@ class TeamToolbar extends StatelessWidget {
     required this.labels,
     required this.onQuery,
     required this.onFilter,
-    required this.onCreate,
-    required this.createLabel,
+    this.onCreate,
+    this.createLabel,
     super.key,
   });
-  final String hint, filter, createLabel;
+  final String hint, filter;
+  final String? createLabel;
   final Map<String, String> labels;
   final ValueChanged<String> onQuery, onFilter;
   final VoidCallback? onCreate;
@@ -85,15 +86,16 @@ class TeamToolbar extends StatelessWidget {
               ),
           ],
         ),
-        IconButton.filled(
-          tooltip: createLabel,
-          onPressed: onCreate,
-          style: IconButton.styleFrom(
-            backgroundColor: forest,
-            foregroundColor: Colors.white,
+        if (createLabel != null)
+          IconButton.filled(
+            tooltip: createLabel,
+            onPressed: onCreate,
+            style: IconButton.styleFrom(
+              backgroundColor: forest,
+              foregroundColor: Colors.white,
+            ),
+            icon: const Icon(Icons.add_rounded),
           ),
-          icon: const Icon(Icons.add_rounded),
-        ),
       ],
     ),
   );
