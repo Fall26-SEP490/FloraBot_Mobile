@@ -50,11 +50,13 @@ class SlotDetail extends StatefulWidget {
     this.kiosk,
     this.slot, {
     this.pickEvidence,
+    this.preorderRetrieval = false,
     super.key,
   });
   final ApiClient api;
   final Session session;
   final Json kiosk, slot;
+  final bool preorderRetrieval;
   final Future<XFile?> Function(BuildContext)? pickEvidence;
   @override
   State<SlotDetail> createState() => _SlotDetailState();
@@ -149,7 +151,8 @@ class _SlotDetailState extends State<SlotDetail> {
       orElse: () => throw const ApiError(404, 'Ô không còn trong kiosk này.'),
     );
     Json? current;
-    if (slot['sensorEnabled'] == true && slot['zone'] == 'WALK_IN') {
+    if (slot['sensorEnabled'] == true &&
+        (slot['zone'] == 'WALK_IN' || widget.preorderRetrieval)) {
       try {
         final active = await widget.api.get('$base/active');
         current = active == null ? null : objectOf(active);
