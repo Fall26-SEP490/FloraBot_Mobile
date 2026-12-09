@@ -137,12 +137,26 @@ class PreorderRetrievalsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ResourceView(
-    title: 'Thu hồi và giao hoa tại shop',
     load: () async => itemsOf(await api.get(base)),
     builder: (context, data, resource) {
       final rows = itemsOf(data);
       if (rows.isEmpty) {
-        return const Text('Không có đơn cần thu hồi hoặc giao tại shop.');
+        return const Card(
+          margin: EdgeInsets.only(top: 8),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+            child: Column(
+              children: [
+                Icon(Icons.assignment_return_outlined, size: 32, color: forest),
+                SizedBox(height: 12),
+                Text(
+                  'Không có đơn cần thu hồi hoặc giao tại shop.',
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          ),
+        );
       }
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

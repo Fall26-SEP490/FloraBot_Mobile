@@ -8,6 +8,7 @@ import 'package:florabot_mobile/core/api.dart';
 import 'package:florabot_mobile/core/models.dart';
 import 'package:florabot_mobile/features/tasks.dart';
 import 'package:florabot_mobile/features/preorder_quote.dart';
+import 'package:florabot_mobile/features/seller_operations.dart';
 import 'package:florabot_mobile/ui/common.dart';
 
 http.Response json(Object value) => http.Response(
@@ -23,6 +24,55 @@ final technician = Session.fromJson({
 Widget host(Widget child) => MaterialApp(home: Scaffold(body: child));
 
 void main() {
+  testWidgets(
+    'seller opens overdue retrievals with one title and back button',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final seller = Session.fromJson({
+        'id': 'owner',
+        'name': 'Chủ shop',
+        'role': 'SELLER',
+        'sellerId': 'shop',
+      });
+      final api = ApiClient(
+        Uri.parse('https://example.test'),
+        transport: MockClient((request) async {
+          expect(request.url.path, '/api/sellers/shop/preorder-retrievals');
+          return json({'items': []});
+        }),
+      );
+      addTearDown(api.dispose);
+      await tester.pumpWidget(
+        host(
+          SingleChildScrollView(
+            child: SellerOperationGrid(api: api, user: seller),
+          ),
+        ),
+      );
+      final entry = find.text('Thu hồi hoa quá hạn');
+      await tester.ensureVisible(entry);
+      await tester.tap(entry);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AppBar), findsOneWidget);
+      expect(find.byType(BackButton), findsOneWidget);
+      expect(find.text('Thu hồi hoa quá hạn'), findsOneWidget);
+      expect(
+        find.text('Không có đơn cần thu hồi hoặc giao tại shop.'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(find.byType(SellerOperationGrid), findsOneWidget);
+    },
+  );
+
   for (final action in ['LOAD', 'REMOVE', 'REPLACE']) {
     testWidgets('staff sees only the flowers assigned for $action', (
       tester,
