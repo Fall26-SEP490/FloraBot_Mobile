@@ -3,12 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../core/api.dart';
-import '../core/goong.dart';
 import '../core/models.dart';
 import '../ui/common.dart';
 import 'payment_qr.dart';
 import '../ui/vietnam_bank_picker.dart';
-import '../ui/location_picker.dart';
 import 'inventory.dart' show openPage;
 import 'payment_channel.dart';
 import 'subscriptions.dart' show rentalDate;
@@ -36,25 +34,18 @@ class KioskApplicationPage extends StatefulWidget {
   const KioskApplicationPage(
     this.api,
     this.session, {
-    this.locationPicker,
     this.onActivateShop,
-    this.placesClient,
     super.key,
   });
   final Future<void> Function()? onActivateShop;
   final ApiClient api;
   final Session session;
-  final Future<KioskLocation?> Function(BuildContext, KioskPoint?, String)?
-  locationPicker;
-  final GoongPlacesClient? placesClient;
   @override
   State<KioskApplicationPage> createState() => _KioskApplicationPageState();
 }
 
 class _KioskApplicationPageState extends State<KioskApplicationPage>
     with WidgetsBindingObserver {
-  final address = TextEditingController();
-  final addressFieldKey = GlobalKey<FormFieldState<String>>();
   final customerFields = {
     for (final key in [
       'shopName',
@@ -68,44 +59,46 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
   };
   bool get customer => widget.session.role == AppRole.customer;
   final form = GlobalKey<FormState>();
-  Json? application, pricing, bank, shop;
-  KioskPoint? point;
-  GoongPlacesClient? _places;
-  List<Json> _predictions = [];
+  Json? application, bank, shop;
+  List<Json> offers = [];
+  String? selectedId;
   Object? loadError, setupError;
-  String? error, notice, _addressSearchError;
+  String? error, notice;
   bool loading = true,
       busy = false,
       accepted = false,
       polling = false,
-      resumed = true,
-      _searchingAddress = false,
-      _resolvingAddress = false,
-      _showSuggestions = false,
-      _searchEmpty = false,
-      _pinnedFromSuggestion = false;
-  int walk = 1, preorder = 0, epoch = 0, _searchId = 0, _detailId = 0;
-  Timer? timer, _searchDebounce;
+      resumed = true;
+  int epoch = 0;
+  Timer? timer;
   ApiClient get api => widget.api;
   String get currentPath => '/api/member/kiosk-applications/current';
-  int get totalSlots => walk + preorder;
-  num get unitPrice => pricing?['annualSlotPrice'] as num? ?? 0;
+  Json? get selected => offerById(offers, selectedId);
   bool get ready =>
       setupError == null &&
-      pricing?['configured'] == true &&
-      unitPrice > 0 &&
-      (pricing?['version'] as int? ?? 0) > 0 &&
+      selected != null &&
       (customer || bank?['status'] == 'READY');
+
+  Json? offerById(List<Json> available, String? id) {
+    for (final offer in available) {
+      if (offer['id'] == id) return offer;
+    }
+    return null;
+  }
+
+  bool sameTerms(Json before, Json? after) =>
+      after != null &&
+      [
+        'annualRentalPrice',
+        'address',
+        'walkInSlots',
+        'preorderSlots',
+      ].every((key) => before[key] == after[key]);
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    if (widget.placesClient != null) {
-      _places = widget.placesClient;
-    } else {
-      unawaited(_loadPlaces());
-    }
     unawaited(refresh());
     timer = Timer.periodic(const Duration(seconds: 5), (_) async {
       if (!mounted ||
@@ -130,14 +123,6 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
     });
   }
 
-  Future<void> _loadPlaces() async {
-    final config = await GoongConfig.load();
-    if (!mounted || widget.placesClient != null || config.apiKey.isEmpty) {
-      return;
-    }
-    setState(() => _places = GoongPlacesClient(config.apiKey));
-  }
-
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     resumed = state == AppLifecycleState.resumed;
@@ -153,12 +138,7 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
   @override
   void dispose() {
     epoch++;
-    _searchId++;
-    _detailId++;
     timer?.cancel();
-    _searchDebounce?.cancel();
-    if (widget.placesClient == null) _places?.dispose();
-    address.dispose();
     for (final controller in customerFields.values) {
       controller.clear();
       controller.dispose();
@@ -186,18 +166,27 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
       final current = await readCurrent();
       if (!mounted || generation != epoch) return;
       setState(() => application = current);
+      if (_inProgress(current) ||
+          (customer && current?['status'] == 'ACTIVE')) {
+        return;
+      }
       try {
         final result = await Future.wait([
-          api.get('/api/kiosk-packages'),
+          api.get('/api/kiosk-rental-inventory'),
           if (!customer)
             api.get('/api/sellers/${widget.session.sellerId}/bank'),
           if (!customer) api.get('/api/me/shop'),
         ]);
         if (!mounted || generation != epoch) return;
         setState(() {
-          final nextPricing = objectOf(result[0]);
-          if (pricing?['version'] != nextPricing['version']) accepted = false;
-          pricing = nextPricing;
+          final available = itemsOf(result[0]);
+          final previous = selected;
+          final current = offerById(available, selectedId);
+          if (previous != null && !sameTerms(previous, current)) {
+            accepted = false;
+          }
+          offers = available;
+          if (current == null) selectedId = null;
           if (!customer) {
             bank = objectOf(result[1]);
             shop = objectOf(result[2]);
@@ -247,12 +236,11 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
   }
 
   Future<void> submit() => action(() async {
+    final chosen = selected;
     if (!form.currentState!.validate() ||
-        point == null ||
+        chosen == null ||
         !ready ||
-        !accepted ||
-        totalSlots < 1 ||
-        totalSlots > 50) {
+        !accepted) {
       return;
     }
     final current = await readCurrent();
@@ -260,37 +248,43 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
       if (mounted) setState(() => application = current);
       return;
     }
-    final latest = objectOf(await api.get('/api/kiosk-packages'));
-    if (latest['configured'] != true ||
-        latest['version'] != pricing?['version'] ||
-        latest['annualSlotPrice'] != pricing?['annualSlotPrice']) {
+    final available = itemsOf(await api.get('/api/kiosk-rental-inventory'));
+    final latest = offerById(available, selectedId);
+    if (!sameTerms(chosen, latest)) {
       if (mounted) {
         setState(() {
-          pricing = latest;
+          offers = available;
+          if (latest == null) selectedId = null;
           accepted = false;
-          error = 'Bảng giá đã thay đổi. Kiểm tra tổng phí và xác nhận lại.';
+          error = latest == null
+              ? 'Tủ đã chọn không còn khả dụng.'
+              : 'Thông tin tủ đã thay đổi. Kiểm tra và xác nhận lại.';
         });
       }
       return;
     }
-    final created = objectOf(
-      await api.post(
-        customer
-            ? '/api/member/kiosk-applications'
-            : '/api/me/kiosk-applications',
-        {
-          if (customer)
-            for (final entry in customerFields.entries)
-              entry.key: entry.value.text.trim(),
-          'installationAddress': address.text.trim(),
-          'latitude': point!.latitude,
-          'longitude': point!.longitude,
-          'walkInSlots': walk,
-          'preorderSlots': preorder,
-          'pricingVersion': pricing!['version'],
-        },
-      ),
-    );
+    final Json created;
+    try {
+      created = objectOf(
+        await api.post(
+          customer
+              ? '/api/member/kiosk-applications'
+              : '/api/me/kiosk-applications',
+          {
+            if (customer)
+              for (final entry in customerFields.entries)
+                entry.key: entry.value.text.trim(),
+            'kioskId': chosen['id'],
+          },
+        ),
+      );
+    } on ApiError catch (cause) {
+      if (cause.status == 409 || cause.status == 404) {
+        if (mounted) setState(() => accepted = false);
+        await refresh();
+      }
+      rethrow;
+    }
     if (mounted) {
       setState(() {
         application = created;
@@ -513,295 +507,60 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
     ],
   ]);
 
-  Widget counter(String label, int count, ValueChanged<int> update) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 8),
-    child: Row(
-      children: [
-        Expanded(
-          child: Text(
-            label,
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
-        ),
-        IconButton(
-          tooltip: 'Giảm $label',
-          onPressed: busy || count == 0 || totalSlots == 1
+  Widget _offerCard() => card([
+    title('Chọn kiosk cho thuê'),
+    const SizedBox(height: 6),
+    if (offers.isEmpty && setupError == null)
+      const Text('Hiện chưa có tủ mở cho thuê.'),
+    for (final offer in offers)
+      Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: OutlinedButton(
+          onPressed: busy
               ? null
-              : () => update(count - 1),
-          icon: const Icon(Icons.remove, size: 18),
-        ),
-        SizedBox(
-          width: 32,
-          child: Text(
-            '$count',
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: 18,
-              color: forest,
-            ),
+              : () => setState(() {
+                  selectedId = offer['id'] as String;
+                  accepted = false;
+                  error = null;
+                }),
+          style: OutlinedButton.styleFrom(
+            alignment: Alignment.centerLeft,
+            padding: const EdgeInsets.all(14),
+            backgroundColor: offer['id'] == selectedId
+                ? const Color(0xFFE8F3EB)
+                : null,
           ),
-        ),
-        IconButton(
-          tooltip: 'Tăng $label',
-          onPressed: busy || totalSlots >= 50 ? null : () => update(count + 1),
-          icon: const Icon(Icons.add, size: 18),
-        ),
-      ],
-    ),
-  );
-
-  void _onAddressChanged(String value) {
-    _searchDebounce?.cancel();
-    final reqId = ++_searchId;
-    _detailId++;
-    final trimmed = value.trim();
-    setState(() {
-      point = null;
-      accepted = false;
-      _pinnedFromSuggestion = false;
-      _resolvingAddress = false;
-      _addressSearchError = null;
-      _predictions = [];
-      _searchEmpty = false;
-      _searchingAddress = false;
-      _showSuggestions = false;
-    });
-    if (_places == null || trimmed.length < 3) return;
-    _searchDebounce = Timer(const Duration(milliseconds: 300), () async {
-      if (!mounted || reqId != _searchId) return;
-      setState(() {
-        _searchingAddress = true;
-        _showSuggestions = true;
-      });
-      try {
-        final result = await _places!.suggestions(trimmed);
-        if (!mounted || reqId != _searchId) return;
-        setState(() {
-          _predictions = result;
-          _searchEmpty = result.isEmpty;
-        });
-      } catch (e) {
-        if (!mounted || reqId != _searchId) return;
-        setState(() => _addressSearchError = '$e');
-      } finally {
-        if (mounted && reqId == _searchId) {
-          setState(() => _searchingAddress = false);
-        }
-      }
-    });
-  }
-
-  void _clearAddress() {
-    address.clear();
-    _onAddressChanged('');
-  }
-
-  Future<void> _chooseSuggestion(Json prediction) async {
-    if (_places == null) return;
-    _searchDebounce?.cancel();
-    _searchId++;
-    final reqId = ++_detailId;
-    final parsed = parseGoongSuggestion(prediction);
-    if (parsed.placeId.isEmpty) return;
-    setState(() {
-      _showSuggestions = false;
-      _predictions = [];
-      _searchEmpty = false;
-      _searchingAddress = false;
-      _resolvingAddress = true;
-      _addressSearchError = null;
-    });
-    try {
-      final place = await _places!.detail(parsed.placeId);
-      if (!mounted || reqId != _detailId) return;
-      final resolved = place.address.isNotEmpty
-          ? place.address
-          : parsed.description;
-      if (resolved.isNotEmpty) {
-        address.value = TextEditingValue(
-          text: resolved,
-          selection: TextSelection.collapsed(offset: resolved.length),
-        );
-      }
-      setState(() {
-        point = (latitude: place.latitude, longitude: place.longitude);
-        _pinnedFromSuggestion = true;
-        accepted = false;
-      });
-      FocusScope.of(context).unfocus();
-    } catch (e) {
-      if (!mounted || reqId != _detailId) return;
-      setState(() => _addressSearchError = '$e');
-    } finally {
-      if (mounted && reqId == _detailId) {
-        setState(() => _resolvingAddress = false);
-      }
-    }
-  }
-
-  Future<void> _openMapPicker() async {
-    _searchDebounce?.cancel();
-    _searchId++;
-    _detailId++;
-    setState(() {
-      _showSuggestions = false;
-      _searchingAddress = false;
-      _resolvingAddress = false;
-    });
-    FocusScope.of(context).unfocus();
-    final selected = widget.locationPicker != null
-        ? await widget.locationPicker!(context, point, address.text)
-        : await Navigator.push<KioskLocation>(
-            context,
-            MaterialPageRoute(
-              builder: (_) => KioskLocationPicker(
-                initial: point,
-                initialAddress: address.text,
-                placesClient: widget.placesClient,
-              ),
-            ),
-          );
-    if (!mounted || selected == null) return;
-    final id = ++_detailId;
-    setState(() {
-      point = selected.point;
-      _pinnedFromSuggestion = false;
-      accepted = false;
-      _resolvingAddress = true;
-      _addressSearchError = null;
-      address.clear();
-    });
-    try {
-      var resolved = selected.address?.trim() ?? '';
-      if (resolved.isEmpty) {
-        if (_places == null) {
-          throw const ApiError(
-            400,
-            'Chưa tải được dịch vụ địa chỉ. Vui lòng thử lại.',
-          );
-        }
-        resolved = await _places!.reverse(
-          selected.point.latitude,
-          selected.point.longitude,
-        );
-      }
-      if (!mounted || id != _detailId) return;
-      setState(() => address.text = resolved);
-      addressFieldKey.currentState?.validate();
-    } catch (_) {
-      if (mounted && id == _detailId) {
-        setState(() {
-          _addressSearchError =
-              'Chưa lấy được địa chỉ tại ghim. Nhập địa chỉ lắp đặt hoặc chọn lại vị trí.';
-        });
-      }
-    } finally {
-      if (mounted && id == _detailId) setState(() => _resolvingAddress = false);
-    }
-  }
-
-  Widget _locationCard() => card([
-    title('Vị trí lắp đặt'),
-    const SizedBox(height: 14),
-    TextFormField(
-      key: addressFieldKey,
-      controller: address,
-      enabled: !busy,
-      maxLength: 200,
-      maxLines: 2,
-      decoration: InputDecoration(
-        label: const Text.rich(
-          TextSpan(
-            text: 'Địa chỉ lắp đặt',
+          child: Row(
             children: [
-              TextSpan(
-                text: ' *',
-                style: TextStyle(color: Color(0xFFB42318)),
+              Icon(
+                offer['id'] == selectedId
+                    ? Icons.radio_button_checked
+                    : Icons.radio_button_unchecked,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${valueOf(offer, 'code')} · ${valueOf(offer, 'name')}',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    Text(valueOf(offer, 'address')),
+                    Text(
+                      '${offer['walkInSlots']} ô bán sẵn · ${offer['preorderSlots']} ô đặt trước',
+                    ),
+                    Text(
+                      '${money(offer['annualRentalPrice'])} / năm',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
         ),
-        hintText: 'Số nhà, đường, phường/xã, tỉnh/thành',
-        counterText: '',
-        prefixIcon: const Icon(Icons.search_rounded, size: 20),
-        suffixIcon: _searchingAddress || _resolvingAddress
-            ? const Padding(
-                padding: EdgeInsets.all(14),
-                child: SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              )
-            : address.text.isNotEmpty && !busy
-            ? IconButton(
-                tooltip: 'Xóa địa chỉ',
-                onPressed: _clearAddress,
-                icon: const Icon(Icons.close_rounded, size: 18),
-              )
-            : null,
       ),
-      onChanged: _onAddressChanged,
-      validator: (v) =>
-          (v ?? '').trim().isEmpty ? 'Nhập địa chỉ lắp đặt.' : null,
-    ),
-    if (_showSuggestions)
-      GoongSuggestionPanel(
-        predictions: _predictions,
-        loading: _searchingAddress,
-        empty: _searchEmpty,
-        error: _addressSearchError,
-        onSelect: _chooseSuggestion,
-        onManualMap: _openMapPicker,
-      ),
-    const SizedBox(height: 8),
-    const Text(
-      'Chọn địa chỉ gợi ý hoặc ghim trên bản đồ để tự điền địa chỉ.',
-      style: TextStyle(fontSize: 12, color: Color(0xFF617568), height: 1.45),
-    ),
-    if (_resolvingAddress) ...[
-      const SizedBox(height: 6),
-      const Text(
-        'Đang xác định vị trí…',
-        style: TextStyle(fontSize: 12, color: Color(0xFF617568)),
-      ),
-    ] else if (!_showSuggestions && _addressSearchError != null) ...[
-      const SizedBox(height: 6),
-      Text(
-        _addressSearchError!,
-        style: const TextStyle(fontSize: 12, color: Color(0xFFB42318)),
-      ),
-    ] else if (point != null && _pinnedFromSuggestion) ...[
-      const SizedBox(height: 6),
-      const Row(
-        children: [
-          Icon(Icons.check_circle_outline, size: 16, color: forest),
-          SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              'Đã ghim vị trí tự động từ địa chỉ gợi ý',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: forest,
-              ),
-            ),
-          ),
-        ],
-      ),
-    ],
-    const SizedBox(height: 10),
-    OutlinedButton.icon(
-      onPressed: busy ? null : _openMapPicker,
-      icon: Icon(
-        point == null ? Icons.location_on_outlined : Icons.check_circle_outline,
-        size: 18,
-      ),
-      label: Text(
-        point == null ? 'Chọn vị trí trên bản đồ' : 'Đã ghim vị trí · Chọn lại',
-      ),
-    ),
   ]);
 
   Widget _customerCard() => card([
@@ -864,9 +623,10 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
           Text('$setupError', style: const TextStyle(color: Color(0xFFB42318))),
           OutlinedButton(
             onPressed: busy ? null : refresh,
-            child: const Text('Tải lại hồ sơ shop'),
+            child: const Text('Tải lại thông tin thuê'),
           ),
         ],
+        _offerCard(),
         if (customer)
           _customerCard()
         else
@@ -900,44 +660,13 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
             ],
           ]),
         card([
-          title('Chọn số ô'),
-          const SizedBox(height: 4),
-          counter(
-            'Ô bán sẵn',
-            walk,
-            (v) => setState(() {
-              walk = v;
-              accepted = false;
-            }),
-          ),
-          counter(
-            'Ô đặt trước',
-            preorder,
-            (v) => setState(() {
-              preorder = v;
-              accepted = false;
-            }),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Tổng $totalSlots ô · ${money(unitPrice)}/ô/năm',
-            style: const TextStyle(fontSize: 12, color: Color(0xFF617568)),
-          ),
-          if (pricing?['configured'] != true)
-            const Text(
-              'Bảng giá chưa được cấu hình.',
-              style: TextStyle(color: Color(0xFFB42318)),
-            ),
-        ]),
-        _locationCard(),
-        card([
           const Text(
             'Phí thuê 12 tháng',
             style: TextStyle(fontSize: 12, color: Color(0xFF617568)),
           ),
           const SizedBox(height: 6),
           Text(
-            money(unitPrice * totalSlots),
+            selected == null ? '—' : money(selected!['annualRentalPrice']),
             style: const TextStyle(
               fontSize: 28,
               fontWeight: FontWeight.w800,
@@ -957,14 +686,12 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
                 ? null
                 : (v) => setState(() => accepted = v == true),
             title: const Text(
-              'Tôi đã kiểm tra số ô và tổng phí.',
+              'Tôi đã kiểm tra tủ và phí thuê.',
               style: TextStyle(fontSize: 13),
             ),
           ),
           FilledButton(
-            onPressed: busy || !ready || !accepted || point == null
-                ? null
-                : submit,
+            onPressed: busy || !ready || !accepted ? null : submit,
             child: Text(busy ? 'Đang gửi…' : 'Gửi hồ sơ thuê kiosk'),
           ),
           const SizedBox(height: 8),

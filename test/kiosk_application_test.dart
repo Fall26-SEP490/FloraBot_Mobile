@@ -1,10 +1,8 @@
 import 'dart:convert';
 
 import 'package:florabot_mobile/core/api.dart';
-import 'package:florabot_mobile/core/goong.dart';
 import 'package:florabot_mobile/core/models.dart';
 import 'package:florabot_mobile/features/kiosk_application.dart';
-import 'package:florabot_mobile/ui/location_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -35,14 +33,20 @@ final awaiting = <String, dynamic>{
 http.Response setup(
   http.Request request, {
   bool bankReady = true,
-  int version = 3,
+  int price = 20000,
 }) {
   return switch (request.url.path) {
-    '/api/kiosk-packages' => json({
-      'configured': true,
-      'annualSlotPrice': 10000,
-      'version': version,
-    }),
+    '/api/kiosk-rental-inventory' => json([
+      {
+        'id': 'kiosk-1',
+        'code': 'K-01',
+        'name': 'Tủ Nguyễn Trãi',
+        'address': '12 Nguyễn Trãi, Hà Nội',
+        'annualRentalPrice': price,
+        'walkInSlots': 1,
+        'preorderSlots': 1,
+      },
+    ]),
     '/api/sellers/shop/bank' => json({
       'status': bankReady ? 'READY' : 'MISSING',
       'bankName': 'MB Bank',
@@ -54,46 +58,22 @@ http.Response setup(
   };
 }
 
-Future<void> host(
-  WidgetTester tester,
-  ApiClient api, {
-  GoongPlacesClient? placesClient,
-  Future<KioskLocation?> Function(BuildContext, KioskPoint?, String)?
-  locationPicker,
-}) async {
+Future<void> host(WidgetTester tester, ApiClient api) async {
   tester.view.physicalSize = const Size(360, 1000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(api.dispose);
-  if (placesClient != null) addTearDown(placesClient.dispose);
   await tester.pumpWidget(
-    MaterialApp(
-      home: Scaffold(
-        body: KioskApplicationPage(
-          api,
-          seller,
-          placesClient: placesClient,
-          locationPicker:
-              locationPicker ??
-              (_, _, _) async => (
-                point: (latitude: 21.0285, longitude: 105.8542),
-                address: '12 Nguyễn Trãi, Hà Nội',
-              ),
-        ),
-      ),
-    ),
+    MaterialApp(home: Scaffold(body: KioskApplicationPage(api, seller))),
   );
   await tester.pumpAndSettle();
 }
 
 Future<void> fillDraft(WidgetTester tester) async {
-  final field = find.byType(TextFormField);
-  await tester.ensureVisible(field);
-  await tester.enterText(field, '12 Nguyễn Trãi, Hà Nội');
-  final location = find.text('Chọn vị trí trên bản đồ');
-  await tester.ensureVisible(location);
-  await tester.tap(location);
+  final offer = find.text('K-01 · Tủ Nguyễn Trãi');
+  await tester.ensureVisible(offer);
+  await tester.tap(offer);
   await tester.pumpAndSettle();
   await tester.ensureVisible(find.byType(CheckboxListTile));
   await tester.tap(find.byType(CheckboxListTile));
@@ -188,40 +168,31 @@ void main() {
     },
   );
 
-  testWidgets(
-    'native application submits exact slot demand, coordinates and pricing version',
-    (tester) async {
-      Json? body;
-      final api = ApiClient(
-        Uri.parse('https://example.test'),
-        transport: MockClient((r) async {
-          if (r.method == 'POST') {
-            expect(r.url.path, '/api/me/kiosk-applications');
-            body = jsonDecode(r.body) as Json;
-            return json(awaiting, 201);
-          }
-          return setup(r);
-        }),
-      );
-      await host(tester, api);
-      await tester.tap(find.byTooltip('Tăng Ô đặt trước'));
-      await fillDraft(tester);
-      await tester.ensureVisible(find.text('Gửi hồ sơ thuê kiosk'));
-      await tester.tap(find.text('Gửi hồ sơ thuê kiosk'));
-      await tester.pumpAndSettle();
-      expect(body, {
-        'installationAddress': '12 Nguyễn Trãi, Hà Nội',
-        'latitude': 21.0285,
-        'longitude': 105.8542,
-        'walkInSlots': 1,
-        'preorderSlots': 1,
-        'pricingVersion': 3,
-      });
-      expect(find.text('Thanh toán phí thuê'), findsOneWidget);
-      expect(find.text('Gửi hồ sơ thuê kiosk'), findsNothing);
-      expect(tester.takeException(), isNull);
-    },
-  );
+  testWidgets('seller rental submits only the selected kiosk ID', (
+    tester,
+  ) async {
+    Json? body;
+    final api = ApiClient(
+      Uri.parse('https://example.test'),
+      transport: MockClient((r) async {
+        if (r.method == 'POST') {
+          expect(r.url.path, '/api/me/kiosk-applications');
+          body = jsonDecode(r.body) as Json;
+          return json(awaiting, 201);
+        }
+        return setup(r);
+      }),
+    );
+    await host(tester, api);
+    await fillDraft(tester);
+    await tester.ensureVisible(find.text('Gửi hồ sơ thuê kiosk'));
+    await tester.tap(find.text('Gửi hồ sơ thuê kiosk'));
+    await tester.pumpAndSettle();
+    expect(body, {'kioskId': 'kiosk-1'});
+    expect(find.text('Thanh toán phí thuê'), findsOneWidget);
+    expect(find.text('Gửi hồ sơ thuê kiosk'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'pricing change invalidates accepted total before creating application',
@@ -232,8 +203,8 @@ void main() {
         Uri.parse('https://example.test'),
         transport: MockClient((r) async {
           if (r.method == 'POST') posts++;
-          if (r.url.path == '/api/kiosk-packages') {
-            return setup(r, version: ++prices == 1 ? 3 : 4);
+          if (r.url.path == '/api/kiosk-rental-inventory') {
+            return setup(r, price: ++prices == 1 ? 20000 : 25000);
           }
           return setup(r);
         }),
@@ -245,7 +216,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(posts, 0);
       expect(
-        find.text('Bảng giá đã thay đổi. Kiểm tra tổng phí và xác nhận lại.'),
+        find.text('Thông tin tủ đã thay đổi. Kiểm tra và xác nhận lại.'),
         findsOneWidget,
       );
       expect(
@@ -254,23 +225,6 @@ void main() {
       );
     },
   );
-
-  testWidgets('editing address invalidates its previous pin', (tester) async {
-    final api = ApiClient(
-      Uri.parse('https://example.test'),
-      transport: MockClient((r) async => setup(r)),
-    );
-    await host(tester, api);
-    await fillDraft(tester);
-    await tester.ensureVisible(find.byType(TextFormField));
-    await tester.enterText(find.byType(TextFormField), 'Địa chỉ khác');
-    await tester.pumpAndSettle();
-    expect(find.text('Chọn vị trí trên bản đồ'), findsOneWidget);
-    final submit = tester.widget<FilledButton>(
-      find.widgetWithText(FilledButton, 'Gửi hồ sơ thuê kiosk'),
-    );
-    expect(submit.onPressed, isNull);
-  });
 
   testWidgets('missing refund bank prevents creation', (tester) async {
     final api = ApiClient(
@@ -335,221 +289,23 @@ void main() {
     expect(find.text('Chờ thanh toán'), findsOneWidget);
   });
 
-  testWidgets(
-    'inline Goong suggestion search pins coordinates automatically and submits',
-    (tester) async {
-      Json? submittedBody;
-      var pickerOpened = false;
-      final api = ApiClient(
-        Uri.parse('https://example.test'),
-        transport: MockClient((r) async {
-          if (r.method == 'POST' &&
-              r.url.path == '/api/me/kiosk-applications') {
-            submittedBody = jsonDecode(r.body) as Json;
-            return json(awaiting, 201);
-          }
-          return setup(r);
-        }),
-      );
-      final places = GoongPlacesClient(
-        'rest-test',
-        transport: MockClient((r) async {
-          if (r.url.path == '/Place/AutoComplete') {
-            expect(r.url.queryParameters['input'], 'fpt');
-            return json({
-              'status': 'OK',
-              'predictions': [
-                {
-                  'place_id': 'place-fpt',
-                  'description': 'Đại học FPT, Hòa Lạc, Hà Nội',
-                  'structured_formatting': {
-                    'main_text': 'Đại học FPT',
-                    'secondary_text': 'Khu Công nghệ cao Hòa Lạc, Hà Nội',
-                  },
-                },
-              ],
-            });
-          }
-          if (r.url.path == '/Place/Detail') {
-            expect(r.url.queryParameters['place_id'], 'place-fpt');
-            return json({
-              'status': 'OK',
-              'result': {
-                'formatted_address': 'Đại học FPT, Hòa Lạc, Hà Nội',
-                'geometry': {
-                  'location': {'lat': 21.0124, 'lng': 105.5253},
-                },
-              },
-            });
-          }
-          return json({'status': 'ZERO_RESULTS'});
-        }),
-      );
-
-      await host(
-        tester,
-        api,
-        placesClient: places,
-        locationPicker: (_, _, _) async {
-          pickerOpened = true;
-          return null;
-        },
-      );
-
-      await tester.ensureVisible(find.byType(TextFormField));
-      await tester.enterText(find.byType(TextFormField), 'fpt');
-      await tester.pump(const Duration(milliseconds: 350));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Đại học FPT'), findsOneWidget);
-      expect(find.text('Khu Công nghệ cao Hòa Lạc, Hà Nội'), findsOneWidget);
-
-      await tester.ensureVisible(find.text('Đại học FPT'));
-      await tester.tap(find.text('Đại học FPT'));
-      await tester.pumpAndSettle();
-
-      expect(pickerOpened, isFalse);
-      expect(find.text('Đại học FPT, Hòa Lạc, Hà Nội'), findsOneWidget);
-      expect(
-        find.text('Đã ghim vị trí tự động từ địa chỉ gợi ý'),
-        findsOneWidget,
-      );
-      expect(find.text('Đã ghim vị trí · Chọn lại'), findsOneWidget);
-
-      await tester.ensureVisible(find.byType(CheckboxListTile));
-      await tester.tap(find.byType(CheckboxListTile));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Gửi hồ sơ thuê kiosk'));
-      await tester.tap(find.text('Gửi hồ sơ thuê kiosk'));
-      await tester.pumpAndSettle();
-
-      expect(submittedBody, {
-        'installationAddress': 'Đại học FPT, Hòa Lạc, Hà Nội',
-        'latitude': 21.0124,
-        'longitude': 105.5253,
-        'walkInSlots': 1,
-        'preorderSlots': 0,
-        'pricingVersion': 3,
-      });
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets('empty Goong search offers manual map picker fallback', (
-    tester,
-  ) async {
-    var pickerOpened = false;
+  testWidgets('empty inventory prevents rental submission', (tester) async {
     final api = ApiClient(
       Uri.parse('https://example.test'),
-      transport: MockClient((r) async => setup(r)),
+      transport: MockClient((request) async {
+        if (request.url.path == '/api/kiosk-rental-inventory') return json([]);
+        return setup(request);
+      }),
     );
-    final places = GoongPlacesClient(
-      'rest-test',
-      transport: MockClient(
-        (r) async => r.url.path == '/Geocode'
-            ? json({
-                'status': 'OK',
-                'results': [
-                  {'formatted_address': 'Chợ Bến Thành, TP.HCM'},
-                ],
-              })
-            : json({'status': 'ZERO_RESULTS'}),
-      ),
-    );
-
-    await host(
-      tester,
-      api,
-      placesClient: places,
-      locationPicker: (_, _, _) async {
-        pickerOpened = true;
-        return (point: (latitude: 10.7769, longitude: 106.7009), address: null);
-      },
-    );
-
-    await tester.ensureVisible(find.byType(TextFormField));
-    await tester.enterText(find.byType(TextFormField), 'khong co ket qua');
-    await tester.pump(const Duration(milliseconds: 350));
-    await tester.pumpAndSettle();
-
+    await host(tester, api);
+    expect(find.text('Hiện chưa có tủ mở cho thuê.'), findsOneWidget);
     expect(
-      find.textContaining('Không tìm thấy địa chỉ phù hợp'),
-      findsOneWidget,
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Gửi hồ sơ thuê kiosk'),
+          )
+          .onPressed,
+      isNull,
     );
-    await tester.ensureVisible(find.text('Ghim thủ công trên bản đồ'));
-    await tester.tap(find.text('Ghim thủ công trên bản đồ'));
-    await tester.pumpAndSettle();
-
-    expect(pickerOpened, isTrue);
-    expect(find.text('Đã ghim vị trí · Chọn lại'), findsOneWidget);
-    expect(
-      tester.widget<TextFormField>(find.byType(TextFormField)).controller!.text,
-      'Chợ Bến Thành, TP.HCM',
-    );
-    expect(tester.takeException(), isNull);
   });
-
-  testWidgets(
-    'editing address after selecting Goong suggestion clears automatic pin',
-    (tester) async {
-      final api = ApiClient(
-        Uri.parse('https://example.test'),
-        transport: MockClient((r) async => setup(r)),
-      );
-      final places = GoongPlacesClient(
-        'rest-test',
-        transport: MockClient((r) async {
-          if (r.url.path == '/Place/AutoComplete') {
-            return json({
-              'status': 'OK',
-              'predictions': [
-                {
-                  'place_id': 'p1',
-                  'description': 'Chợ Bến Thành, Quận 1, TP.HCM',
-                },
-              ],
-            });
-          }
-          if (r.url.path == '/Place/Detail') {
-            return json({
-              'status': 'OK',
-              'result': {
-                'formatted_address': 'Chợ Bến Thành, Quận 1, TP.HCM',
-                'geometry': {
-                  'location': {'lat': 10.7725, 'lng': 106.6980},
-                },
-              },
-            });
-          }
-          return json({'status': 'ZERO_RESULTS'});
-        }),
-      );
-
-      await host(tester, api, placesClient: places);
-      await tester.ensureVisible(find.byType(TextFormField));
-      await tester.enterText(find.byType(TextFormField), 'ben thanh');
-      await tester.pump(const Duration(milliseconds: 350));
-      await tester.pumpAndSettle();
-
-      await tester.ensureVisible(find.text('Chợ Bến Thành, Quận 1, TP.HCM'));
-      await tester.tap(find.text('Chợ Bến Thành, Quận 1, TP.HCM'));
-      await tester.pumpAndSettle();
-      expect(find.text('Đã ghim vị trí · Chọn lại'), findsOneWidget);
-
-      await tester.ensureVisible(find.byType(TextFormField));
-      await tester.enterText(find.byType(TextFormField), 'Dia chi moi');
-      await tester.pumpAndSettle();
-
-      expect(find.text('Chọn vị trí trên bản đồ'), findsOneWidget);
-      expect(
-        tester
-            .widget<FilledButton>(
-              find.widgetWithText(FilledButton, 'Gửi hồ sơ thuê kiosk'),
-            )
-            .onPressed,
-        isNull,
-      );
-      expect(tester.takeException(), isNull);
-    },
-  );
 }
