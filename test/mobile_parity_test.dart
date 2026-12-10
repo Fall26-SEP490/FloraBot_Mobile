@@ -418,12 +418,18 @@ void main() {
             });
           }
           if (r.url.path.endsWith('/current')) return json({}, 404);
-          if (r.url.path == '/api/kiosk-packages') {
-            return json({
-              'configured': true,
-              'annualSlotPrice': 10000,
-              'version': 3,
-            });
+          if (r.url.path == '/api/kiosk-rental-inventory') {
+            return json([
+              {
+                'id': 'kiosk-1',
+                'code': 'K-01',
+                'name': 'Tủ Nguyễn Trãi',
+                'address': '12 Nguyễn Trãi',
+                'annualRentalPrice': 10000,
+                'walkInSlots': 1,
+                'preorderSlots': 0,
+              },
+            ]);
           }
           return json({}, 404);
         }),
@@ -435,18 +441,7 @@ void main() {
         'name': 'Khách',
         'role': 'CUSTOMER',
       });
-      await tester.pumpWidget(
-        host(
-          KioskApplicationPage(
-            api,
-            customer,
-            locationPicker: (_, _, _) async => (
-              point: (latitude: 10.77, longitude: 106.7),
-              address: '12 Nguyễn Trãi',
-            ),
-          ),
-        ),
-      );
+      await tester.pumpWidget(host(KioskApplicationPage(api, customer)));
       await tester.pumpAndSettle();
       final fields = find.byType(TextFormField);
       final values = [
@@ -455,7 +450,6 @@ void main() {
         'shop@example.test',
         'NGUYEN VAN A',
         '123456789',
-        '12 Nguyễn Trãi',
       ];
       for (var i = 0; i < values.length; i++) {
         final field = fields.at(i);
@@ -471,7 +465,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Quân đội').last);
       await tester.pumpAndSettle();
-      await tapBusyModal(tester, 'Chọn vị trí trên bản đồ');
+      await tapBusyModal(tester, 'K-01 · Tủ Nguyễn Trãi');
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.byType(CheckboxListTile));
       await tester.tap(find.byType(CheckboxListTile));
@@ -481,8 +475,8 @@ void main() {
       expect(postPath, '/api/member/kiosk-applications');
       expect(posted?['shopName'], values[0]);
       expect(posted?['bankAccountNumber'], '123456789');
-      expect(posted?['pricingVersion'], 3);
-      expect(posted?['latitude'], 10.77);
+      expect(posted?['kioskId'], 'kiosk-1');
+      expect(posted?.containsKey('latitude'), isFalse);
       expect(paths.any((path) => path.startsWith('/api/sellers/')), isFalse);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
