@@ -61,11 +61,11 @@ void main() {
       expect(find.text('120.000 đ'), findsOneWidget);
       expect(paths.any((p) => p.endsWith('/payments')), isTrue);
       expect(paths.any((p) => p.endsWith('/bank')), isFalse);
-      await tester.tap(find.text('Kênh & tài khoản'));
+      await tester.tap(find.text('Kênh nhận tiền'));
       await tester.pumpAndSettle();
       expect(paths.any((p) => p.endsWith('/payment-channel')), isTrue);
-      expect(paths.any((p) => p.endsWith('/bank')), isTrue);
-      expect(find.text('Khai báo tài khoản'), findsOneWidget);
+      expect(paths.any((p) => p.endsWith('/bank')), isFalse);
+      expect(find.text('Khai báo tài khoản'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -126,87 +126,7 @@ void main() {
       expect(find.text('Kiểm tra xác thực PayOS'), findsNothing);
       expect(find.text('Tạm dừng nhận thanh toán'), findsNothing);
       expect(find.text('Mở lại kênh thanh toán'), findsNothing);
-      expect(find.text('Khai báo tài khoản'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-      api.dispose();
-    },
-  );
-
-  testWidgets(
-    'seller declares shop refund bank via bottom sheet and Vietnam bank picker',
-    (tester) async {
-      Map<String, dynamic> bank = {
-        'status': 'MISSING',
-        'bankName': null,
-        'holder': null,
-        'accountSuffix': null,
-      };
-      Map<String, dynamic>? sentBank;
-      final api = ApiClient(
-        Uri.parse('https://example.test'),
-        transport: MockClient((request) async {
-          switch (request.url.path) {
-            case '/api/sellers/shop/payment-channel':
-              return _json({}, 404);
-            case '/api/sellers/shop/bank':
-              return _json(bank);
-            case '/api/sellers/shop/flows/set_seller_bank':
-              sentBank = jsonDecode(request.body) as Map<String, dynamic>;
-              bank = {
-                'status': 'READY',
-                'bankName': sentBank!['p_bank'],
-                'holder': sentBank!['p_holder'],
-                'accountSuffix': '6789',
-              };
-              return _json({'success': true});
-            case '/api/sellers/shop/loyalty-settings':
-              return _json({
-                'sellerId': 'shop',
-                'enabled': false,
-                'earnRatePercent': 1.0,
-              });
-            default:
-              return _json({}, 404);
-          }
-        }),
-      );
-
-      await tester.pumpWidget(_host(PaymentChannelPage(api, _seller())));
-      await tester.pumpAndSettle();
-
-      await tester.ensureVisible(find.text('Khai báo tài khoản'));
-      await tester.tap(find.text('Khai báo tài khoản'));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.widgetWithText(TextFormField, 'Tên ngân hàng *'));
-      await tester.pumpAndSettle();
-      await tester.enterText(
-        find.widgetWithText(TextField, 'Tìm theo tên hoặc mã ngân hàng'),
-        'vcb',
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Ngoại thương Việt Nam'));
-      await tester.pumpAndSettle();
-
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Tên chủ tài khoản *'),
-        'nguyen van a',
-      );
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Số tài khoản ngân hàng *'),
-        '0123456789',
-      );
-      await tester.tap(find.text('Lưu tài khoản'));
-      await tester.pumpAndSettle();
-
-      expect(sentBank, {
-        'p_bank': 'Ngoại thương Việt Nam',
-        'p_holder': 'NGUYEN VAN A',
-        'p_account_enc': '0123456789',
-      });
-      expect(find.text('Đã sẵn sàng'), findsOneWidget);
-      expect(find.text('•••• •••• •••• 6789'), findsOneWidget);
-      expect(find.text('Thay đổi tài khoản'), findsOneWidget);
+      expect(find.text('Khai báo tài khoản'), findsNothing);
       expect(tester.takeException(), isNull);
       api.dispose();
     },

@@ -7,7 +7,6 @@ import '../core/api.dart';
 import '../core/models.dart';
 import '../ui/common.dart';
 import '../ui/team_widgets.dart';
-import '../ui/vietnam_bank_picker.dart';
 
 class PaymentChannelPage extends StatefulWidget {
   const PaymentChannelPage(
@@ -50,7 +49,6 @@ class _PaymentChannelPageState extends State<PaymentChannelPage>
   int _paymentsEpoch = 0;
 
   final _channel = _SectionState<Json?>();
-  final _bank = _SectionState<Json>();
   final _report = _SectionState<Json>();
   final _payments = _SectionState<Json>();
 
@@ -87,7 +85,7 @@ class _PaymentChannelPageState extends State<PaymentChannelPage>
   Future<void> _refreshActive() =>
       _segment == 0 ? _loadOverview() : _loadTransactions();
 
-  Future<void> _loadOverview() => Future.wait([_loadChannel(), _loadBank()]);
+  Future<void> _loadOverview() => _loadChannel();
 
   Future<void> _loadTransactions() {
     _transactionsLoaded = true;
@@ -119,30 +117,6 @@ class _PaymentChannelPageState extends State<PaymentChannelPage>
     } finally {
       if (mounted && epoch == _channel.epoch) {
         setState(() => _channel.loading = false);
-      }
-    }
-  }
-
-  Future<void> _loadBank() async {
-    if (_sellerId == null) return;
-    final epoch = ++_bank.epoch;
-    setState(() {
-      _bank.loading = true;
-      _bank.error = null;
-    });
-    try {
-      final result = objectOf(await widget.api.get('$_base/bank'));
-      if (!mounted || epoch != _bank.epoch) return;
-      setState(() {
-        _bank.data = result;
-        _bank.loaded = true;
-      });
-    } catch (e) {
-      if (!mounted || epoch != _bank.epoch) return;
-      setState(() => _bank.error = '$e');
-    } finally {
-      if (mounted && epoch == _bank.epoch) {
-        setState(() => _bank.loading = false);
       }
     }
   }
@@ -246,35 +220,6 @@ class _PaymentChannelPageState extends State<PaymentChannelPage>
     await _loadChannel();
   });
 
-  Future<void> _openBankSheet(Json bankData) async {
-    final sellerId = _sellerId;
-    if (sellerId == null || _busy) return;
-    final status = '${bankData['status'] ?? ''}';
-    final saved = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (_) => _BankFormSheet(
-        api: widget.api,
-        sellerId: sellerId,
-        initialBankName: bankData['bankName']?.toString() ?? '',
-        initialHolder: bankData['holder']?.toString() ?? '',
-        isUpdate: status == 'READY' || status == 'NEEDS_UPDATE',
-      ),
-    );
-    if (saved == true && mounted) {
-      await _loadBank();
-      if (!mounted) return;
-      final refreshedStatus = _bank.data?['status']?.toString();
-      message(
-        context,
-        refreshedStatus == 'READY'
-            ? 'Đã lưu tài khoản ngân hàng nhận hoàn phí.'
-            : 'Đã gửi thông tin ngân hàng. Hãy kéo xuống để kiểm tra trạng thái mới nhất.',
-      );
-    }
-  }
-
   Future<void> _reconcilePayment(String paymentId) async {
     if (_busy || _reconcilingId != null) return;
     setState(() => _reconcilingId = paymentId);
@@ -298,11 +243,7 @@ class _PaymentChannelPageState extends State<PaymentChannelPage>
   }
 
   bool get _anyLoading =>
-      _busy ||
-      _channel.loading ||
-      _bank.loading ||
-      _report.loading ||
-      _payments.loading;
+      _busy || _channel.loading || _report.loading || _payments.loading;
 
   @override
   Widget build(BuildContext context) {
@@ -328,7 +269,7 @@ class _PaymentChannelPageState extends State<PaymentChannelPage>
             ),
           SegmentedButton<int>(
             segments: const [
-              ButtonSegment<int>(value: 0, label: Text('Kênh & tài khoản')),
+              ButtonSegment<int>(value: 0, label: Text('Kênh nhận tiền')),
               ButtonSegment<int>(value: 1, label: Text('Giao dịch')),
             ],
             selected: {_segment},
@@ -343,10 +284,7 @@ class _PaymentChannelPageState extends State<PaymentChannelPage>
               final next = selection.first;
               if (next == _segment) return;
               setState(() => _segment = next);
-              if (next == 0 &&
-                  (!_channel.loaded || !_bank.loaded) &&
-                  !_channel.loading &&
-                  !_bank.loading) {
+              if (next == 0 && !_channel.loaded && !_channel.loading) {
                 unawaited(_loadOverview());
               }
               if (next == 1 &&
@@ -360,7 +298,6 @@ class _PaymentChannelPageState extends State<PaymentChannelPage>
           const SizedBox(height: 16),
           if (_segment == 0) ...[
             _buildPayOsCard(),
-            _buildBankCard(),
           ] else ...[
             _buildReportCard(),
             _buildPaymentsCard(),
@@ -441,68 +378,6 @@ class _PaymentChannelPageState extends State<PaymentChannelPage>
                       height: 1.45,
                     ),
                   ),
-              ],
-            ),
-    );
-  }
-
-  Widget _buildBankCard() {
-    final data = _bank.data ?? const <String, dynamic>{};
-    final status = data['status']?.toString() ?? '';
-    final ready = status == 'READY';
-    final needsUpdate = status == 'NEEDS_UPDATE';
-
-    return _PanelCard(
-      title: 'Ngân hàng nhận hoàn phí',
-      subtitle:
-          'Nhận hoàn phí thuê kiosk từ hệ thống (độc lập với kênh PayOS).',
-      badge: _bank.loaded && _bank.error == null && _bank.data != null
-          ? _StatusPill(_bankBadge(status))
-          : null,
-      loading: _bank.loading && !_bank.loaded,
-      error: _bank.error,
-      onRetry: _loadBank,
-      child: ready
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TeamFact(
-                  'Tên ngân hàng',
-                  valueOf(data, 'bankName', 'Chưa cập nhật'),
-                ),
-                TeamFact(
-                  'Chủ tài khoản',
-                  valueOf(data, 'holder', 'Chưa cập nhật'),
-                ),
-                TeamFact(
-                  'Số tài khoản',
-                  '•••• •••• •••• ${valueOf(data, 'accountSuffix', '••••')}',
-                ),
-                const SizedBox(height: 6),
-                OutlinedButton.icon(
-                  onPressed: _busy ? null : () => _openBankSheet(data),
-                  icon: const Icon(Icons.edit_outlined, size: 19),
-                  label: const Text('Thay đổi tài khoản'),
-                ),
-              ],
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                InfoBox(
-                  needsUpdate
-                      ? 'Không đọc được số tài khoản đã lưu. Vui lòng nhập lại để cập nhật.'
-                      : 'Shop chưa khai báo tài khoản ngân hàng nhận hoàn phí thuê kiosk.',
-                  warning: true,
-                ),
-                const SizedBox(height: 8),
-                FilledButton.icon(
-                  onPressed: _busy ? null : () => _openBankSheet(data),
-                  icon: const Icon(Icons.account_balance_outlined, size: 19),
-                  label: Text(
-                    needsUpdate ? 'Cập nhật tài khoản' : 'Khai báo tài khoản',
-                  ),
-                ),
               ],
             ),
     );
@@ -744,25 +619,6 @@ _BadgeStyle _channelBadge(Json? ch) {
   };
 }
 
-_BadgeStyle _bankBadge(String status) => switch (status) {
-  'READY' => const _BadgeStyle('Đã sẵn sàng', Color(0xFFE9F5EC), forest),
-  'MISSING' => const _BadgeStyle(
-    'Chưa khai báo',
-    Color(0xFFFFF4DE),
-    Color(0xFF9A6700),
-  ),
-  'NEEDS_UPDATE' => const _BadgeStyle(
-    'Cần cập nhật',
-    Color(0xFFFFF4DE),
-    Color(0xFF9A6700),
-  ),
-  _ => _BadgeStyle(
-    statusText(status),
-    const Color(0xFFEEF2EE),
-    const Color(0xFF526458),
-  ),
-};
-
 _BadgeStyle _paymentBadge(String status) => switch (status) {
   'PAID' ||
   'SUCCEEDED' => const _BadgeStyle('Đã thanh toán', Color(0xFFE9F5EC), forest),
@@ -948,199 +804,6 @@ class _MetricTile extends StatelessWidget {
           ),
         ),
       ],
-    ),
-  );
-}
-
-class _BankFormSheet extends StatefulWidget {
-  const _BankFormSheet({
-    required this.api,
-    required this.sellerId,
-    required this.initialBankName,
-    required this.initialHolder,
-    required this.isUpdate,
-  });
-
-  final ApiClient api;
-  final String sellerId;
-  final String initialBankName;
-  final String initialHolder;
-  final bool isUpdate;
-
-  @override
-  State<_BankFormSheet> createState() => _BankFormSheetState();
-}
-
-class _BankFormSheetState extends State<_BankFormSheet> {
-  final _formKey = GlobalKey<FormState>();
-  late final TextEditingController _bankCtrl = TextEditingController(
-    text: widget.initialBankName,
-  );
-  late final TextEditingController _holderCtrl = TextEditingController(
-    text: widget.initialHolder,
-  );
-  final TextEditingController _accountCtrl = TextEditingController();
-  bool _submitting = false;
-  String? _submitError;
-
-  @override
-  void dispose() {
-    _bankCtrl.dispose();
-    _holderCtrl.dispose();
-    _accountCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _submit() async {
-    if (_submitting || !_formKey.currentState!.validate()) return;
-    final bank = _bankCtrl.text.trim();
-    final holder = _holderCtrl.text.trim().toUpperCase();
-    final account = _accountCtrl.text.trim();
-    setState(() {
-      _submitting = true;
-      _submitError = null;
-    });
-    try {
-      await widget.api.post(
-        '/api/sellers/${widget.sellerId}/flows/set_seller_bank',
-        {'p_bank': bank, 'p_holder': holder, 'p_account_enc': account},
-      );
-      _accountCtrl.clear();
-      if (!mounted) return;
-      Navigator.pop(context, true);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _submitError = '$e');
-    } finally {
-      if (mounted) setState(() => _submitting = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-    child: SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
-      child: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    widget.isUpdate
-                        ? 'Cập nhật ngân hàng nhận hoàn phí'
-                        : 'Khai báo ngân hàng nhận hoàn phí',
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: forest,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Đóng',
-                  onPressed: _submitting ? null : () => Navigator.pop(context),
-                  icon: const Icon(Icons.close),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              'Dùng khi hệ thống hoàn phí thuê kiosk cho shop.',
-              style: TextStyle(fontSize: 13, color: Color(0xFF617568)),
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: _bankCtrl,
-              readOnly: true,
-              decoration: const InputDecoration(
-                labelText: 'Tên ngân hàng *',
-                hintText: 'Chọn ngân hàng',
-                suffixIcon: Icon(Icons.arrow_drop_down),
-              ),
-              onTap: _submitting
-                  ? null
-                  : () async {
-                      final picked = await pickVietnamBank(context);
-                      if (mounted && picked != null) {
-                        _bankCtrl.text = picked;
-                      }
-                    },
-              validator: (v) {
-                final text = (v ?? '').trim();
-                if (text.length < 2) {
-                  return 'Vui lòng chọn tên ngân hàng (từ 2 ký tự trở lên).';
-                }
-                if (text.length > 120) {
-                  return 'Tên ngân hàng không được quá 120 ký tự.';
-                }
-                return null;
-              },
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _holderCtrl,
-              enabled: !_submitting,
-              textCapitalization: TextCapitalization.characters,
-              maxLength: 120,
-              decoration: const InputDecoration(
-                labelText: 'Tên chủ tài khoản *',
-                hintText: 'Ví dụ: NGUYEN VAN A',
-                counterText: '',
-              ),
-              validator: (v) {
-                final text = (v ?? '').trim();
-                if (text.length < 2) {
-                  return 'Vui lòng nhập tên chủ tài khoản (từ 2 ký tự trở lên).';
-                }
-                if (text.length > 120) {
-                  return 'Tên chủ tài khoản không được quá 120 ký tự.';
-                }
-                return null;
-              },
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _accountCtrl,
-              enabled: !_submitting,
-              autocorrect: false,
-              enableSuggestions: false,
-              maxLength: 34,
-              decoration: const InputDecoration(
-                labelText: 'Số tài khoản ngân hàng *',
-                hintText: '4–34 chữ số hoặc chữ cái, không khoảng trắng',
-                counterText: '',
-              ),
-              validator: (v) {
-                final text = (v ?? '').trim();
-                if (text.isEmpty) {
-                  return 'Vui lòng nhập số tài khoản ngân hàng.';
-                }
-                if (!RegExp(r'^[A-Za-z0-9]{4,34}$').hasMatch(text)) {
-                  return 'Số tài khoản gồm 4–34 chữ cái hoặc chữ số, không khoảng trắng.';
-                }
-                return null;
-              },
-            ),
-            if (_submitError != null) ...[
-              const SizedBox(height: 12),
-              Text(
-                _submitError!,
-                style: const TextStyle(color: Color(0xFFB42318), fontSize: 13),
-              ),
-            ],
-            const SizedBox(height: 20),
-            FilledButton(
-              onPressed: _submitting ? null : _submit,
-              child: Text(_submitting ? 'Đang lưu…' : 'Lưu tài khoản'),
-            ),
-          ],
-        ),
-      ),
     ),
   );
 }
