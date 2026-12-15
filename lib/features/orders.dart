@@ -1,3 +1,4 @@
+import 'inventory_history.dart';
 import 'dart:async';
 import 'preorder_support.dart';
 import 'preorder_quote.dart';
@@ -1439,6 +1440,28 @@ class _OrderDetailState extends State<OrderDetail> {
       )
       .toList();
 
+  Future<List<Json>> deliverySlots(Json order) async {
+    final kioskId = '${order['kioskId']}';
+    final path = '/api/me/kiosks/$kioskId/slots';
+    final rows = itemsOf(await widget.api.get(path));
+    final ready = eligibleSlots(rows, order);
+    if (ready.isNotEmpty || !owner || !mounted) return ready;
+    if (!await confirm(
+      context,
+      'Chưa có ô đặt trước sẵn sàng',
+      'Mở sơ đồ tủ để chuyển ô trống sang đặt trước? Nếu ô còn hoa, hãy thu hồi hoặc chờ khách lấy hoa.',
+    )) {
+      return [];
+    }
+    if (!mounted) return [];
+    await openPage(
+      context,
+      'Đổi loại ô',
+      SlotLayoutPage(widget.api, kioskId, rows),
+    );
+    return eligibleSlots(await widget.api.get(path), order);
+  }
+
   Future<void> loadPreorder(
     ResourceViewState state,
     Json order,
@@ -1455,10 +1478,7 @@ class _OrderDetailState extends State<OrderDetail> {
         'Kiosk chưa trực tuyến. Chưa thể mở ô để nạp hoa.',
       );
     }
-    final slots = eligibleSlots(
-      await widget.api.get('/api/me/kiosks/${order['kioskId']}/slots'),
-      order,
-    );
+    final slots = await deliverySlots(order);
     if (slots.isEmpty) {
       throw const ApiError(
         409,
@@ -1556,10 +1576,7 @@ class _OrderDetailState extends State<OrderDetail> {
       final staff = itemsOf(
         await widget.api.get('/api/sellers/${widget.session.sellerId}/staff'),
       );
-      final slots = eligibleSlots(
-        await widget.api.get('/api/me/kiosks/${order['kioskId']}/slots'),
-        order,
-      );
+      final slots = await deliverySlots(order);
       if (staff.isEmpty) {
         throw const ApiError(409, 'Chưa có nhân viên đang hoạt động.');
       }

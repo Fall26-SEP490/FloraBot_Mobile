@@ -280,225 +280,198 @@ class SlotLayoutPage extends StatefulWidget {
 }
 
 class _SlotLayoutPageState extends State<SlotLayoutPage> {
-  final form = GlobalKey<FormState>();
-  final reason = TextEditingController();
-  int? desiredWalk;
-  String? original;
+  final selected = <String>{};
+  String? revision;
   int visibleHistory = 5;
-  @override
-  void dispose() {
-    reason.dispose();
-    super.dispose();
-  }
+  String get path => '/api/me/kiosks/${widget.kioskId}/slot-layout';
 
   @override
   Widget build(BuildContext context) => ResourceView(
     load: () async {
+      final layout = objectOf(await widget.api.get(path));
       final requests = await widget.api.get(
         '/api/me/kiosks/${widget.kioskId}/layout-requests',
       );
-      final slots = await widget.api.get(
-        '/api/me/kiosks/${widget.kioskId}/slots',
-      );
-      return {'requests': requests, 'slots': slots};
+      return {...layout, 'requests': requests};
     },
     builder: (context, data, state) {
-      final payload = objectOf(data);
-      final requests = itemsOf(payload['requests']);
-      final slots = itemsOf(payload['slots']);
-      final pending = requests.any(
-        (row) => ['PENDING', 'APPLYING'].contains(row['status']),
-      );
-      final walk = slots.where((row) => row['zone'] == 'WALK_IN').length;
-      final pre = slots.where((row) => row['zone'] == 'PREORDER').length;
-      final signature = '${slots.length}:$walk:$pre';
-      if (signature != original) {
-        original = signature;
-        desiredWalk = walk;
+      final layout = objectOf(data);
+      final requests = itemsOf(layout['requests']);
+      final slots = itemsOf(layout['slots']);
+      if (revision != layout['revision']) {
+        selected.clear();
+        revision = layout['revision'] as String?;
       }
-      final target = desiredWalk ?? walk;
-      final validLayout = slots.isNotEmpty && walk + pre == slots.length;
-      final editable = validLayout && !pending && !state.busy;
+      final blocked = layout['blocked'];
+      final editable = blocked == null && !state.busy && revision != null;
+      final chosen = slots.where((s) => selected.contains(s['id'])).toList();
+      final from = chosen.firstOrNull?['zone'];
+      final toPre = from == 'WALK_IN';
+      final target = toPre ? 'đặt trước' : 'bán tại chỗ';
+      final pre = slots.where((s) => s['zone'] == 'PREORDER').length;
+      final walk = slots.where((s) => s['zone'] == 'WALK_IN').length;
+      final next = pre + (toPre ? chosen.length : -chosen.length);
+      final after =
+          'Sau khi đổi · ${walk + pre - next} bán tại chỗ · $next đặt trước';
+      final waiting = layout['waiting'] ?? 0;
+      final warning = [
+        if (next == 0)
+          layout['otherPreorder'] == true
+              ? 'Tủ này sẽ tạm ngừng nhận đơn đặt trước mới.'
+              : 'Shop sẽ tạm ẩn khỏi danh mục đặt trước đến khi có lại ô đặt trước.',
+        if (next == walk + pre) 'Tủ sẽ tạm ngừng bán tại chỗ.',
+        if (waiting != 0)
+          'Cần giữ $waiting ô cho đơn chưa nạp. Hãy chuyển đủ ô sang đặt trước khi giao hoa.',
+      ].join('\n');
+      Widget group(String zone, String title, Color color) {
+        final rows = slots.where((s) => s['zone'] == zone).toList();
+        if (rows.isEmpty) return const SizedBox.shrink();
+        final free = rows.where((s) => s['reason'] == null).toList();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '$title (${rows.length})',
+                    style: TextStyle(fontWeight: FontWeight.bold, color: color),
+                  ),
+                ),
+                TextButton(
+                  onPressed: !editable || free.isEmpty
+                      ? null
+                      : () => setState(() {
+                          selected
+                            ..clear()
+                            ..addAll(free.map((s) => s['id'] as String));
+                        }),
+                  child: Text('Chọn tất cả (${free.length})'),
+                ),
+              ],
+            ),
+            LayoutBuilder(
+              builder: (context, box) {
+                final count = (box.maxWidth / 122).floor().clamp(1, 4);
+                return Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final row in rows)
+                      SizedBox(
+                        width: (box.maxWidth - 8 * (count - 1)) / count,
+                        child: Semantics(
+                          selected: selected.contains(row['id']),
+                          child: OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.all(10),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              side: BorderSide(
+                                color: editable && row['reason'] == null
+                                    ? color
+                                    : Colors.black26,
+                              ),
+                              foregroundColor: selected.contains(row['id'])
+                                  ? Colors.white
+                                  : color,
+                              backgroundColor: selected.contains(row['id'])
+                                  ? color
+                                  : color.withValues(alpha: 0.04),
+                            ),
+                            onPressed: !editable || row['reason'] != null
+                                ? null
+                                : () => setState(() {
+                                    if (from != zone) selected.clear();
+                                    final id = row['id'] as String;
+                                    if (!selected.remove(id)) selected.add(id);
+                                  }),
+                            child: Column(
+                              children: [
+                                Text(
+                                  "${row['code']}${selected.contains(row['id']) ? ' ✓' : ''}",
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                Text(
+                                  row['reason']?.toString() ?? 'Trống',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ],
+        );
+      }
+
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFFDDE6DF)),
-            ),
-            child: Form(
-              key: form,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          'Số ô sau khi đổi',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: forest,
-                          ),
-                        ),
-                      ),
-                      Text(
-                        'Tổng ${slots.length} ô',
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: forest,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Hiện tại: $walk tại chỗ · $pre đặt trước',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      height: 1.5,
-                      color: Color(0xFF617267),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  _LayoutCounter(
-                    label: 'Tại chỗ',
-                    value: target,
-                    decrease: editable && target > 0
-                        ? () => setState(() => desiredWalk = target - 1)
-                        : null,
-                    increase: editable && target < slots.length
-                        ? () => setState(() => desiredWalk = target + 1)
-                        : null,
-                  ),
-                  const SizedBox(height: 14),
-                  _LayoutCounter(
-                    label: 'Đặt trước',
-                    value: slots.length - target,
-                    decrease: editable && target < slots.length
-                        ? () => setState(() => desiredWalk = target + 1)
-                        : null,
-                    increase: editable && target > 0
-                        ? () => setState(() => desiredWalk = target - 1)
-                        : null,
-                  ),
-                  if (target != walk)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 14),
-                      child: Text(
-                        target < walk
-                            ? 'Chuyển ${walk - target} ô tại chỗ sang đặt trước.'
-                            : 'Chuyển ${target - walk} ô đặt trước sang tại chỗ.',
-                        style: const TextStyle(
-                          fontSize: 13,
-                          height: 1.5,
-                          color: forest,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  if (pending)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 12),
-                      child: Text(
-                        'Đang có yêu cầu chờ duyệt.',
-                        style: TextStyle(
-                          color: Color(0xFF925B0A),
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
-                  if (!validLayout)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 12),
-                      child: Text(
-                        'Chưa đủ thông tin cơ cấu ô để gửi yêu cầu.',
-                        style: TextStyle(
-                          color: Color(0xFFB42318),
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
-                  if (!pending && validLayout) ...[
-                    const SizedBox(height: 24),
-                    const Text.rich(
-                      TextSpan(
-                        children: [
-                          TextSpan(
-                            text: 'Lý do ',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: forest,
-                            ),
-                          ),
-                          TextSpan(
-                            text: '*',
-                            style: TextStyle(color: Color(0xFFB42318)),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextFormField(
-                      controller: reason,
-                      enabled: !state.busy,
-                      minLines: 2,
-                      maxLines: 3,
-                      maxLength: 500,
-                      decoration: const InputDecoration(
-                        hintText: 'Nhập lý do thay đổi',
-                        counterText: '',
-                      ),
-                      validator: (value) => (value ?? '').trim().length < 5
-                          ? 'Nhập lý do từ 5 ký tự.'
-                          : null,
-                    ),
-                    const SizedBox(height: 12),
-                    FilledButton(
-                      onPressed: !editable || target == walk
-                          ? null
-                          : () {
-                              if (form.currentState?.validate() != true) return;
-                              state.run(() async {
-                                if (!await confirm(
-                                  context,
-                                  'Gửi yêu cầu đổi loại ô?',
-                                  '$target ô tại chỗ · ${slots.length - target} ô đặt trước',
-                                )) {
-                                  return;
-                                }
-                                await widget.api.post(
-                                  '/api/me/kiosks/${widget.kioskId}/layout-requests',
-                                  {
-                                    'walkInSlots': target,
-                                    'preorderSlots': slots.length - target,
-                                    'reason': reason.text.trim(),
-                                  },
-                                );
-                                if (!context.mounted) return;
-                                reason.clear();
-                                message(context, 'Đã gửi yêu cầu đổi loại ô.');
-                              });
-                            },
-                      child: const Text('Gửi yêu cầu'),
-                    ),
-                  ],
-                ],
-              ),
-            ),
+          Text(
+            blocked?.toString() ?? 'Chọn một hoặc nhiều ô trống cùng loại.',
+            style: const TextStyle(fontWeight: FontWeight.w600),
           ),
+          if (waiting != 0)
+            Text(
+              'Còn $waiting đơn cần nạp hoa.',
+              style: const TextStyle(color: Color(0xff8b4a02)),
+            ),
+          group('WALK_IN', 'Bán tại chỗ', forest),
+          group('PREORDER', 'Đặt trước', const Color(0xff205887)),
+          for (final row in slots.where((s) => s['zone'] == null))
+            Text("${row['code']} · Chưa phân loại"),
+          if (chosen.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Text(after),
+            if (warning.isNotEmpty)
+              Text(warning, style: const TextStyle(color: Color(0xff844509))),
+            FilledButton(
+              onPressed: !editable
+                  ? null
+                  : () async {
+                      final body = {
+                        'slotIds': selected.toList(),
+                        'revision': revision,
+                        'zone': toPre ? 'PREORDER' : 'WALK_IN',
+                      };
+                      final codes = chosen.map((s) => s['code']).join(', ');
+                      if (!await confirm(
+                            context,
+                            'Chuyển $codes sang $target?',
+                            '$after\n$warning',
+                          ) ||
+                          !context.mounted) {
+                        return;
+                      }
+                      await state.run(() async {
+                        await widget.api.post(path, body);
+                        if (!context.mounted) return;
+                        selected.clear();
+                        message(context, 'Đã đổi loại ô.');
+                      });
+                    },
+              child: Text('Chuyển ${chosen.length} ô sang $target'),
+            ),
+            TextButton(
+              onPressed: state.busy ? null : () => setState(selected.clear),
+              child: const Text('Bỏ chọn'),
+            ),
+          ],
           const SizedBox(height: 24),
           Row(
             children: [
               const Expanded(
                 child: Text(
-                  'Lịch sử yêu cầu',
+                  'Lịch sử đổi ô',
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
@@ -563,86 +536,10 @@ class _SlotLayoutPageState extends State<SlotLayoutPage> {
           if (requests.length > visibleHistory)
             TextButton(
               onPressed: () => setState(() => visibleHistory += 5),
-              child: const Text('Xem thêm yêu cầu'),
+              child: const Text('Xem thêm'),
             ),
         ],
       );
     },
-  );
-}
-
-class _LayoutCounter extends StatelessWidget {
-  const _LayoutCounter({
-    required this.label,
-    required this.value,
-    this.decrease,
-    this.increase,
-  });
-  final String label;
-  final int value;
-  final VoidCallback? decrease, increase;
-  @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Expanded(
-        child: Text(
-          label,
-          style: const TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-            color: forest,
-          ),
-        ),
-      ),
-      SizedBox(
-        width: 36,
-        height: 36,
-        child: IconButton.outlined(
-          tooltip: 'Giảm ô $label',
-          onPressed: decrease,
-          icon: const Icon(Icons.remove, size: 18),
-          style: IconButton.styleFrom(
-            foregroundColor: forest,
-            padding: EdgeInsets.zero,
-            minimumSize: const Size(36, 36),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-            ),
-          ),
-        ),
-      ),
-      SizedBox(
-        width: 40,
-        child: Text(
-          '$value',
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.w700,
-            color: forest,
-          ),
-        ),
-      ),
-      SizedBox(
-        width: 36,
-        height: 36,
-        child: IconButton.filled(
-          tooltip: 'Tăng ô $label',
-          onPressed: increase,
-          icon: const Icon(Icons.add, size: 18),
-          style: IconButton.styleFrom(
-            backgroundColor: forest,
-            foregroundColor: Colors.white,
-            padding: EdgeInsets.zero,
-            minimumSize: const Size(36, 36),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-            ),
-          ),
-        ),
-      ),
-    ],
   );
 }

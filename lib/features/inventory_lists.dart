@@ -224,11 +224,12 @@ class _SlotsPageState extends State<SlotsPage> {
           ),
           itemBuilder: (_) => [
             const PopupMenuItem(value: 'history', child: Text('Lịch sử')),
-            PopupMenuItem(
-              value: 'layout',
-              enabled: loadedSlots.isNotEmpty,
-              child: const Text('Đổi loại ô'),
-            ),
+            if (widget.session.role == AppRole.seller)
+              PopupMenuItem(
+                value: 'layout',
+                enabled: loadedSlots.isNotEmpty,
+                child: const Text('Đổi loại ô'),
+              ),
           ],
           onSelected: (value) async {
             await openPage(

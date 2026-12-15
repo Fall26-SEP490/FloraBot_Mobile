@@ -14,11 +14,14 @@ bool isCustomerFlowerSoldOut(Json item) =>
         item['soldOut'] == true);
 
 bool canCustomerPreorder(Json item) =>
-    isCustomerFlowerPreorder(item) && !isCustomerFlowerSoldOut(item);
+    isCustomerFlowerPreorder(item) &&
+    !isCustomerFlowerSoldOut(item) &&
+    item['preorderFull'] != true;
 
 String customerFlowerStatusLabel(Json item) {
   if (isCustomerFlowerWalkIn(item)) return 'Mua tại kiosk';
   if (isCustomerFlowerSoldOut(item)) return 'Hết hàng';
+  if (item['preorderFull'] == true) return 'Tạm hết chỗ nhận hoa';
   return 'Đặt trước';
 }
 
@@ -216,7 +219,7 @@ class CustomerFlowerCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(10),
                   ),
                 ),
-                onPressed: soldOut
+                onPressed: soldOut || item['preorderFull'] == true
                     ? null
                     : walkIn
                     ? onOpen
@@ -224,6 +227,8 @@ class CustomerFlowerCard extends StatelessWidget {
                 child: Text(
                   soldOut
                       ? 'Hết hàng'
+                      : item['preorderFull'] == true
+                      ? 'Tạm hết chỗ'
                       : walkIn
                       ? 'Xem tủ'
                       : 'Đặt trước',
@@ -315,6 +320,8 @@ class CustomerFlowerDetail extends StatelessWidget {
                         child: Text(
                           soldOut
                               ? 'Hết hàng'
+                              : item['preorderFull'] == true
+                              ? 'Tạm hết chỗ'
                               : walkIn
                               ? 'Mua tại kiosk'
                               : 'Đặt trước',

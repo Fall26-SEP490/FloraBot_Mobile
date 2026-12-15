@@ -70,6 +70,15 @@ void main() {
         ];
       }
       if (r.url.path.endsWith('/layout-requests')) body = requests;
+      if (r.url.path.endsWith('/slot-layout')) {
+        body = {
+          'revision': 'initial',
+          'slots': [
+            {...slot, 'code': 'A01', 'zone': 'WALK_IN'},
+          ],
+          'blocked': requests.isEmpty ? null : 'Đang có yêu cầu chờ duyệt.',
+        };
+      }
       if (r.url.path.endsWith('/inventory-history')) {
         body = {
           'items': [
@@ -473,20 +482,15 @@ void main() {
     await render(tester, SlotLayoutPage(api, 'kiosk', [slot]));
     expect(find.text('Đang có yêu cầu chờ duyệt.'), findsOneWidget);
     expect(find.text('Yêu cầu đổi loại ô'), findsNothing);
-    expect(find.text('Gửi yêu cầu'), findsNothing);
     expect(
       tester
-          .widget<IconButton>(
-            find.byWidgetPredicate(
-              (w) => w is IconButton && w.tooltip == 'Tăng ô Tại chỗ',
-            ),
-          )
+          .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'A01'))
           .onPressed,
       isNull,
     );
   });
   for (final width in [360.0, 800.0]) {
-    testWidgets('layout counters preserve total and submit on page at $width', (
+    testWidgets('direct layout selects empty slots and confirms at $width', (
       tester,
     ) async {
       tester.view.physicalSize = Size(width, 1000);
@@ -500,11 +504,21 @@ void main() {
           if (r.method == 'POST') submitted = objectOf(jsonDecode(r.body));
           return http.Response(
             jsonEncode(
-              r.url.path.endsWith('/slots')
-                  ? [
-                      slot,
-                      {...slot, 'id': 'second', 'zone': 'PREORDER'},
-                    ]
+              r.url.path.endsWith('/slot-layout')
+                  ? {
+                      'revision': 'one',
+                      'waiting': 1,
+                      'otherPreorder': false,
+                      'slots': [
+                        {'id': 'slot', 'code': 'A01', 'zone': 'PREORDER'},
+                        {
+                          'id': 'second',
+                          'code': 'A02',
+                          'zone': 'WALK_IN',
+                          'reason': 'Đang giữ cho khách',
+                        },
+                      ],
+                    }
                   : [],
             ),
             200,
@@ -514,44 +528,24 @@ void main() {
       );
       addTearDown(api.dispose);
       await render(tester, SlotLayoutPage(api, 'kiosk', [slot]));
-      expect(find.text('Tổng 2 ô'), findsOneWidget);
       expect(
         tester
-            .widget<FilledButton>(
-              find.widgetWithText(FilledButton, 'Gửi yêu cầu'),
-            )
+            .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'A02'))
             .onPressed,
         isNull,
       );
-      await tester.tap(find.byTooltip('Tăng ô Đặt trước'));
+      await tester.tap(find.text('A01'));
       await tester.pumpAndSettle();
-      expect(find.text('0'), findsOneWidget);
-      expect(find.text('2'), findsOneWidget);
-      expect(find.text('Chuyển 1 ô tại chỗ sang đặt trước.'), findsOneWidget);
-      expect(
-        tester
-            .widget<IconButton>(
-              find.byWidgetPredicate(
-                (w) => w is IconButton && w.tooltip == 'Giảm ô Tại chỗ',
-              ),
-            )
-            .onPressed,
-        isNull,
-      );
-      await tester.tap(find.text('Gửi yêu cầu'));
+      expect(find.textContaining('Shop sẽ tạm ẩn'), findsOneWidget);
+      await tester.tap(find.text('Chuyển 1 ô sang bán tại chỗ'));
       await tester.pumpAndSettle();
-      expect(find.text('Nhập lý do từ 5 ký tự.'), findsOneWidget);
       expect(submitted, isNull);
-      await tester.enterText(find.byType(TextFormField), 'Thêm ô đặt trước');
-      await tester.tap(find.text('Gửi yêu cầu'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.text('Xác nhận'));
       await tester.pumpAndSettle();
       expect(submitted, {
-        'walkInSlots': 0,
-        'preorderSlots': 2,
-        'reason': 'Thêm ô đặt trước',
+        'slotIds': ['slot'],
+        'zone': 'WALK_IN',
+        'revision': 'one',
       });
       expect(tester.takeException(), isNull);
     });
