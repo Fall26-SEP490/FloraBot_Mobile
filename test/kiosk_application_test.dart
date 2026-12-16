@@ -71,6 +71,34 @@ Future<void> fillDraft(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('out of stock type is labelled', (tester) async {
+    final api = ApiClient(
+      Uri.parse('https://example.test'),
+      transport: MockClient((r) async {
+        if (r.url.path.endsWith('/current')) return json({}, 404);
+        if (r.url.path.endsWith('/kiosk-rentals')) {
+          return json({
+            'configured': true,
+            'types': [
+              {
+                'id': 't',
+                'enabled': true,
+                'name': 'Standard',
+                'slots': 4,
+                'fee': 50000,
+                'available': 0,
+              },
+            ],
+            'units': [],
+            'requests': [],
+          });
+        }
+        return setup(r);
+      }),
+    );
+    await host(tester, api);
+    expect(find.textContaining('Hết hàng'), findsWidgets);
+  });
   testWidgets(
     'rental QR waits for backend payment and refreshes the application on return',
     (tester) async {

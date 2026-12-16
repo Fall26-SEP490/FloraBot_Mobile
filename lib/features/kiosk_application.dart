@@ -6,6 +6,7 @@ import '../core/api.dart';
 import '../core/models.dart';
 import '../ui/common.dart';
 import 'payment_qr.dart';
+import 'rental_plans.dart';
 import '../ui/vietnam_bank_picker.dart';
 import 'kiosk_refund_sheet.dart';
 import 'subscriptions.dart' show rentalDate;
@@ -19,6 +20,7 @@ const applicationLabels = {
   'INSTALLING': 'Đang lắp đặt',
   'AWAITING_HANDOVER': 'Chờ bàn giao',
   'ACTIVE': 'Đã bàn giao',
+  'RETURNED': 'Đã trả tủ',
   'CANCELLED': 'Đã hủy',
   'REJECTED': 'Từ chối',
   'REFUND_PENDING': 'Chờ hoàn tiền',
@@ -27,7 +29,13 @@ const applicationLabels = {
 
 bool _inProgress(Json? app) =>
     app != null &&
-    !['ACTIVE', 'CANCELLED', 'REJECTED', 'REFUNDED'].contains(app['status']);
+    ![
+      'RETURNED',
+      'ACTIVE',
+      'CANCELLED',
+      'REJECTED',
+      'REFUNDED',
+    ].contains(app['status']);
 
 class KioskApplicationPage extends StatefulWidget {
   const KioskApplicationPage(
@@ -777,7 +785,7 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
               (customer && application?['status'] == 'ACTIVE'))
             appView(application!)
           else
-            applicationForm(),
+            RentalPlans(api, customer, (_) => applicationForm(), refresh),
           if (error != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
