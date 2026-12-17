@@ -670,6 +670,17 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                             if (widget.session.role == AppRole.technician &&
                                 task['kind'] == 'INCIDENT') {
                               state.run(() async {
+                                final photos = await widget.api.get(
+                                  '/api/staff/tasks/$id/evidence?page=1',
+                                );
+                                if (!context.mounted) return;
+                                if (itemsOf(photos).isEmpty) {
+                                  message(
+                                    context,
+                                    'Thêm ảnh minh chứng trước khi gửi báo cáo.',
+                                  );
+                                  return;
+                                }
                                 final form = await askForm(
                                   context,
                                   'Gửi báo cáo sửa chữa',

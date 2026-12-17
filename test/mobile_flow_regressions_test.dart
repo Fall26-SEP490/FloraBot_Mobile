@@ -268,6 +268,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
+      var hasPhoto = false;
       String? postedPath;
       Json? posted;
       final api = ApiClient(
@@ -280,6 +281,14 @@ void main() {
           }
           if (request.url.path.endsWith('/repair-readiness')) {
             return json({'code': null, 'pendingCommandIds': []});
+          }
+          if (request.url.path.endsWith('/evidence')) {
+            expect(request.url.queryParameters['page'], '1');
+            return json({
+              'items': [
+                if (hasPhoto) {'id': 'photo'},
+              ],
+            });
           }
           expect(request.url.path, '/api/staff/tasks/task');
           return json({
@@ -310,6 +319,13 @@ void main() {
         kind == 'INCIDENT' ? findsOneWidget : findsNothing,
       );
       await tester.ensureVisible(find.text('Gửi báo cáo để duyệt'));
+      if (kind == 'INCIDENT') {
+        await tester.tap(find.text('Gửi báo cáo để duyệt'));
+        await tester.pumpAndSettle();
+        expect(find.text('Thêm ảnh minh chứng trước khi gửi báo cáo.'), findsOneWidget);
+        expect(postedPath, isNull);
+        hasPhoto = true;
+      }
       await tester.tap(find.text('Gửi báo cáo để duyệt'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
