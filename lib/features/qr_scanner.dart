@@ -20,7 +20,9 @@ Uri? floraBotQrLink(String value) {
 }
 
 class QrScannerPage extends StatefulWidget {
-  const QrScannerPage({super.key});
+  const QrScannerPage({this.selectLink, super.key});
+
+  final bool Function(Uri link)? selectLink;
   @override
   State<QrScannerPage> createState() => _QrScannerPageState();
 }
@@ -67,8 +69,15 @@ class _QrScannerPageState extends State<QrScannerPage>
     await controller.stop();
     if (!mounted) return;
     final uri = floraBotQrLink(value);
+    final selectLink = widget.selectLink;
+    if (selectLink != null && uri != null && selectLink(uri)) {
+      Navigator.pop(context, uri);
+      return;
+    }
     if (uri == null) {
       message(context, 'Mã này không phải liên kết FloraBot được hỗ trợ.');
+    } else if (selectLink != null) {
+      message(context, 'Mã QR này không chứa biên nhận hợp lệ.');
     } else {
       try {
         if (await confirm(

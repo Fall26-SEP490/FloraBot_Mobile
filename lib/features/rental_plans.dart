@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../core/api.dart';
 import '../core/models.dart';
 import '../ui/common.dart';
+
+const rentalBoardPath = '/api/kiosk-rentals';
 
 class RentalPlans extends StatefulWidget {
   const RentalPlans(
@@ -9,21 +13,70 @@ class RentalPlans extends StatefulWidget {
     this.customer,
     this.legacy,
     this.refresh, {
+    this.history,
     super.key,
   });
   final ApiClient api;
   final bool customer;
   final WidgetBuilder legacy;
+  final Widget? history;
   final Future<void> Function() refresh;
   @override
   State<RentalPlans> createState() => _RentalPlansState();
 }
 
 class _RentalPlansState extends State<RentalPlans> {
-  static const path = '/api/kiosk-rentals';
-  late final Future<dynamic> board = widget.api.get(path);
+  late final Future<dynamic> board = widget.api.get(rentalBoardPath);
   bool sending = false;
   String? error;
+  Timer? pendingTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(watchPending());
+  }
+
+  Future<void> watchPending() async {
+    try {
+      final data = objectOf(await board);
+      final pending = itemsOf(
+        data['requests'] ?? [],
+      ).where((row) => row['state'] == 'WAITING').firstOrNull;
+      if (pending == null || !mounted) return;
+      pendingTimer = Timer.periodic(const Duration(seconds: 30), (_) async {
+        if (sending ||
+            !(ModalRoute.of(context)?.isCurrent ?? true) ||
+            WidgetsBinding.instance.lifecycleState ==
+                AppLifecycleState.paused) {
+          return;
+        }
+        try {
+          final latest = objectOf(await widget.api.get(rentalBoardPath));
+          if (mounted &&
+              !sending &&
+              !itemsOf(latest['requests'] ?? []).any(
+                (row) =>
+                    row['id'] == pending['id'] && row['state'] == 'WAITING',
+              )) {
+            pendingTimer?.cancel();
+            await widget.refresh();
+          }
+        } catch (_) {
+          // Keep the last known request while the board is unavailable.
+        }
+      });
+    } catch (_) {
+      // The builder reports board errors and offers a retry.
+    }
+  }
+
+  @override
+  void dispose() {
+    pendingTimer?.cancel();
+    super.dispose();
+  }
+
   Future<void> send(Json body) async {
     if (sending) return;
     setState(() {
@@ -31,7 +84,7 @@ class _RentalPlansState extends State<RentalPlans> {
       error = null;
     });
     try {
-      await widget.api.post(path, body);
+      await widget.api.post(rentalBoardPath, body);
       if (!mounted) return;
       message(
         context,
@@ -186,6 +239,7 @@ class _RentalPlansState extends State<RentalPlans> {
                 ),
                 children: [form(k, rename: true)],
               ),
+          if (widget.history != null) widget.history!,
           if (rows.firstOrNull?['state'] == 'REJECTED')
             Text("Hồ sơ bị từ chối. ${rows.first['reason']}"),
           if (rows.firstOrNull?['state'] == 'EXPIRED')
@@ -216,7 +270,7 @@ class _RentalPlansState extends State<RentalPlans> {
               child: const Text('Hủy yêu cầu'),
             ),
           ] else if (data['configured'] != true)
-            widget.legacy(ctx)
+            const InfoBox('Tạm ngừng nhận hồ sơ mới.')
           else ...[
             const Text(
               'Chọn loại tủ. Sau khi quản lý duyệt, bạn có 24 giờ để thanh toán theo giá đã chốt.',
@@ -225,10 +279,16 @@ class _RentalPlansState extends State<RentalPlans> {
               Card(
                 child: ExpansionTile(
                   key: ValueKey(t['id']),
-                  enabled: t['available'] != 0,
+                  enabled:
+                      t['enabled'] != false &&
+                      (t['available'] as num? ?? 0) > 0,
                   title: Text("${t['name']} · ${t['slots']} ô"),
                   subtitle: Text(
-                    "${money(t['fee'])}/năm · ${t['available'] == 0 ? 'Hết hàng' : 'Còn ${t['available']} tủ'}",
+                    "${money(t['fee'])}/năm · ${t['enabled'] == false
+                        ? 'Tạm ngừng'
+                        : (t['available'] as num? ?? 0) <= 0
+                        ? 'Hết hàng'
+                        : 'Còn ${t['available']} tủ'}",
                   ),
                   childrenPadding: const EdgeInsets.all(14),
                   children: [

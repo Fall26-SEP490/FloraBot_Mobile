@@ -1339,7 +1339,7 @@ class _OrderDetailState extends State<OrderDetail> {
     if (!await confirm(
       context,
       'Xác nhận hủy đơn?',
-      '${form['reason']}\n${order['orderStatus'] == 'PAID' ? 'Đơn đã thanh toán sẽ tạo yêu cầu hoàn tiền để quản trị viên xử lý; tiền chưa được hoàn ngay.' : 'Yêu cầu hủy sẽ được gửi cho hệ thống xử lý.'}',
+      '${form['reason']}\n${order['orderStatus'] == 'PAID' ? 'Quản lý vận hành sẽ xử lý yêu cầu hoàn tiền sau khi hủy. Tiền chưa được hoàn ngay.' : 'Yêu cầu hủy sẽ được gửi cho hệ thống xử lý.'}',
     )) {
       return;
     }

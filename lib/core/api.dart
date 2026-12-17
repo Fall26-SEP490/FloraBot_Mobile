@@ -128,6 +128,7 @@ class ApiClient {
     bool authenticated = true,
     String? idempotencyKey,
     bool textResponse = false,
+    bool refreshOnUnauthorized = true,
   }) async {
     final generation = _generation;
     Future<http.Response> send() => _transport
@@ -149,6 +150,7 @@ class ApiClient {
         throw const ApiError(401, 'Phiên đã thay đổi.');
       }
       if (response.statusCode == 401 &&
+          refreshOnUnauthorized &&
           authenticated &&
           refreshSession != null) {
         await refreshSession!();

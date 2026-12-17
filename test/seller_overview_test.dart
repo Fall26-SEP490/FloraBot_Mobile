@@ -54,6 +54,7 @@ void main() {
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
       expect(find.text('Tổng doanh thu'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Doanh thu từng kiosk'), 250);
       expect(find.text('Doanh thu từng kiosk'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },

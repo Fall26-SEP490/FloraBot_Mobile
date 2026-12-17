@@ -132,6 +132,13 @@ void main() {
         Uri.parse('https://example.test'),
         transport: MockClient((r) async {
           expect(r.method, 'GET');
+          if (r.url.path == '/api/kiosk-rentals') {
+            return json({
+              'units': [
+                {'id': kiosk['id'], 'nextFee': 30000},
+              ],
+            });
+          }
           reads++;
           return json({
             'subscriptions': [active, if (reads > 1) pending],
@@ -140,6 +147,7 @@ void main() {
         }),
       );
       await host(tester, api, KioskRentalDetail(api, seller, kiosk));
+      expect(find.text('Giá gia hạn hiện tại · 30.000 đ/năm'), findsOneWidget);
       await tester.tap(find.text('Gia hạn thêm 12 tháng'));
       await tester.pumpAndSettle();
       expect(find.text('Tiếp tục thanh toán'), findsOneWidget);

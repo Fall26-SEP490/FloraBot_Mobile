@@ -8,7 +8,7 @@ import '../ui/common.dart';
 import 'payment_qr.dart';
 import 'rental_plans.dart';
 import '../ui/vietnam_bank_picker.dart';
-import 'kiosk_refund_sheet.dart';
+import 'personal_refund_profile.dart';
 import 'subscriptions.dart' show rentalDate;
 
 const applicationLabels = {
@@ -66,7 +66,7 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
   };
   bool get customer => widget.session.role == AppRole.customer;
   final form = GlobalKey<FormState>();
-  Json? application, shop;
+  Json? application, shop, paymentBooking;
   List<Json> offers = [];
   String? selectedId;
   Object? loadError, setupError;
@@ -77,6 +77,7 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
       polling = false,
       resumed = true;
   int epoch = 0;
+  DateTime? bookingCheckedAt;
   Timer? timer;
   ApiClient get api => widget.api;
   String get currentPath => '/api/member/kiosk-applications/current';
@@ -118,7 +119,19 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
       final generation = ++epoch;
       try {
         final next = await readCurrent();
-        if (mounted && generation == epoch) setState(() => application = next);
+        if (!mounted || generation != epoch) return;
+        if (!_inProgress(next) && !(customer && next?['status'] == 'ACTIVE')) {
+          await refresh();
+          return;
+        }
+        setState(() => application = next);
+        final lastChecked = bookingCheckedAt;
+        if (next?['status'] == 'AWAITING_PAYMENT' &&
+            (lastChecked == null ||
+                api.serverNow.difference(lastChecked) >=
+                    const Duration(seconds: 30))) {
+          await refreshPaymentBooking(next!, generation);
+        }
       } catch (_) {
         /* Keep the last known status; explicit refresh exposes errors. */
       } finally {
@@ -160,6 +173,33 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
     }
   }
 
+  Future<Json?> readPaymentBooking(Json app) async {
+    try {
+      final board = objectOf(await api.get(rentalBoardPath));
+      return itemsOf(
+        board['requests'] ?? [],
+      ).where((booking) => booking['applicationId'] == app['id']).firstOrNull;
+    } catch (_) {
+      return paymentBooking?['applicationId'] == app['id']
+          ? paymentBooking
+          : null;
+    }
+  }
+
+  Future<void> refreshPaymentBooking(Json app, int generation) async {
+    bookingCheckedAt = api.serverNow;
+    final booking = await readPaymentBooking(app);
+    if (mounted && generation == epoch && application?['id'] == app['id']) {
+      setState(() => paymentBooking = booking);
+    }
+  }
+
+  bool bookingExpired(Json? booking) {
+    final deadline = DateTime.tryParse('${booking?['deadline']}');
+    return booking?['state'] == 'EXPIRED' ||
+        (deadline != null && !deadline.isAfter(api.serverNow));
+  }
+
   Future<void> refresh() async {
     final generation = ++epoch;
     setState(() {
@@ -170,6 +210,10 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
       final current = await readCurrent();
       if (!mounted || generation != epoch) return;
       setState(() => application = current);
+      if (current?['status'] == 'AWAITING_PAYMENT') {
+        await refreshPaymentBooking(current!, generation);
+        if (!mounted || generation != epoch) return;
+      }
       if (_inProgress(current) ||
           (customer && current?['status'] == 'ACTIVE')) {
         return;
@@ -310,6 +354,12 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
         'Hồ sơ không còn chờ thanh toán. Vui lòng xem trạng thái mới.',
       );
     }
+    final booking = await readPaymentBooking(app);
+    if (!mounted) return;
+    setState(() => paymentBooking = booking);
+    if (bookingExpired(booking)) {
+      throw const ApiError(409, 'Đã hết thời gian giữ tủ. Kiểm tra lại hồ sơ.');
+    }
     final payment = objectOf(
       await api.post(
         '/api/member/kiosk-applications/${app['id']}/payment-link',
@@ -363,10 +413,6 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
   });
 
   Future<void> cancel(Json app) async {
-    if (!customer && app['status'] == 'PAID_REVIEW') {
-      await editRefund(app, cancelling: true);
-      return;
-    }
     final reason = await askForm(context, 'Hủy hồ sơ thuê kiosk', [
       const InputSpec('reason', 'Lý do hủy', minLength: 5, lines: 3),
     ], submitLabel: 'Tiếp tục');
@@ -380,7 +426,9 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
       'Xác nhận hủy hồ sơ?',
       app['status'] == 'AWAITING_PAYMENT'
           ? 'Hủy hồ sơ thuê kiosk chưa thanh toán.'
-          : 'Hồ sơ đã thanh toán sẽ được xử lý hoàn phí theo quy định.',
+          : customer
+          ? 'Hồ sơ đã thanh toán sẽ được xử lý hoàn phí theo quy định.'
+          : 'Quản lý vận hành sẽ xử lý hoàn phí theo thông tin trong Hồ sơ cá nhân.',
     );
     if (!confirmed || !mounted) return;
     await action(() async {
@@ -398,32 +446,6 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
     });
   }
 
-  Future<void> editRefund(Json app, {bool cancelling = false}) async {
-    Json? updated;
-    final path = '/api/member/kiosk-applications/${app['id']}';
-    final saved = await showKioskRefundSheet(
-      context,
-      application: app,
-      cancelling: cancelling,
-      submit: (input) async {
-        if (cancelling) {
-          updated = objectOf(await api.post('$path/cancel', input));
-        } else {
-          await api.post('$path/refund/bank-details', input);
-        }
-      },
-    );
-    if (!mounted || saved != true) return;
-    if (updated != null) {
-      setState(() => application = updated);
-    } else {
-      await refresh();
-      if (mounted) {
-        message(context, 'Đã lưu thông tin tài khoản nhận hoàn phí.');
-      }
-    }
-  }
-
   Widget refundDestination(Json app) {
     final hasBank = [
       'bankName',
@@ -438,23 +460,21 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
             'Tài khoản nhận hoàn',
             '${app['bankName']} · ${app['bankHolder']} · ••••${app['bankAccountSuffix']}',
           ),
-        if (!customer && app['status'] == 'REFUND_PENDING') ...[
+        if (!customer && app['status'] == 'REFUND_PENDING' && !hasBank) ...[
           const SizedBox(height: 12),
-          InfoBox(
-            hasBank
-                ? 'Bạn có thể cập nhật tài khoản trước khi Quản trị viên phê duyệt.'
-                : 'Hồ sơ cần thông tin tài khoản để Quản trị viên duyệt hoàn phí.',
-            warning: !hasBank,
+          const InfoBox(
+            'Kiểm tra số điện thoại và tài khoản ngân hàng trong Hồ sơ cá nhân để Quản lý vận hành có thể duyệt hoàn phí.',
           ),
           const SizedBox(height: 8),
           OutlinedButton.icon(
-            onPressed: busy ? null : () => editRefund(app),
+            onPressed: busy
+                ? null
+                : () async {
+                    await openPersonalRefundProfile(context, api);
+                    if (mounted) await refresh();
+                  },
             icon: const Icon(Icons.account_balance_outlined),
-            label: Text(
-              hasBank
-                  ? 'Cập nhật tài khoản nhận hoàn'
-                  : 'Bổ sung tài khoản nhận hoàn',
-            ),
+            label: const Text('Mở hồ sơ cá nhân'),
           ),
         ],
       ],
@@ -509,76 +529,96 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
     ),
   );
 
-  Widget appView(Json app) => card([
-    StatusHeading(title: title('Hồ sơ thuê kiosk'), status: status(app)),
-    if (customer && app['status'] == 'ACTIVE' && widget.onActivateShop != null)
-      FilledButton(
-        onPressed: busy ? null : widget.onActivateShop,
-        child: const Text('Đăng nhập lại để vào shop'),
+  Widget appView(Json app) {
+    final booking = paymentBooking?['applicationId'] == app['id']
+        ? paymentBooking
+        : null;
+    final expired = bookingExpired(booking);
+    return card([
+      StatusHeading(title: title('Hồ sơ thuê kiosk'), status: status(app)),
+      if (customer &&
+          app['status'] == 'ACTIVE' &&
+          widget.onActivateShop != null)
+        FilledButton(
+          onPressed: busy ? null : widget.onActivateShop,
+          child: const Text('Đăng nhập lại để vào shop'),
+        ),
+      const SizedBox(height: 12),
+      Text(
+        money(app['annualFee']),
+        style: const TextStyle(
+          fontSize: 28,
+          fontWeight: FontWeight.w800,
+          color: forest,
+        ),
       ),
-    const SizedBox(height: 12),
-    Text(
-      money(app['annualFee']),
-      style: const TextStyle(
-        fontSize: 28,
-        fontWeight: FontWeight.w800,
-        color: forest,
-      ),
-    ),
-    fact(
-      'Số ô',
-      '${app['walkInSlots'] ?? 0} bán sẵn · ${app['preorderSlots'] ?? 0} đặt trước',
-    ),
-    if (app['assignedKioskCode'] != null)
-      fact('Mã kiosk', valueOf(app, 'assignedKioskCode')),
-    fact('Địa điểm lắp đặt', valueOf(app, 'installationAddress')),
-    if (app['scheduledDate'] != null)
       fact(
-        'Lịch lắp đặt',
-        '${rentalDate(app['scheduledDate'])} · ${valueOf(app, 'timeWindow', '')}',
+        'Số ô',
+        '${app['walkInSlots'] ?? 0} bán sẵn · ${app['preorderSlots'] ?? 0} đặt trước',
       ),
-    if (app['assignedTechnicianName'] != null)
-      fact('Kỹ thuật viên', valueOf(app, 'assignedTechnicianName')),
-    if (app['reviewNote'] != null)
-      fact('Phản hồi quản lý', valueOf(app, 'reviewNote')),
-    if (app['reworkReason'] != null)
-      fact('Yêu cầu kiểm tra lại', valueOf(app, 'reworkReason')),
-    if (app['technicianReport'] != null)
-      fact('Báo cáo lắp đặt', valueOf(app, 'technicianReport')),
-    if (app['handoverAt'] != null)
-      fact('Đã bàn giao', dateText(app['handoverAt'])),
-    if (app['status'] == 'REFUND_PENDING' || app['status'] == 'REFUNDED')
-      refundDestination(app),
-    if (app['status'] == 'AWAITING_PAYMENT') ...[
-      const SizedBox(height: 16),
-      FilledButton(
-        onPressed: busy ? null : () => pay(app),
-        child: const Text('Thanh toán phí thuê'),
-      ),
-    ],
-    if (['AWAITING_PAYMENT', 'CANCELLED', 'REJECTED'].contains(app['status']) &&
-        app['paymentId'] != null) ...[
-      const SizedBox(height: 8),
-      OutlinedButton(
-        onPressed: busy ? null : () => reconcile(app),
-        child: Text(
-          app['status'] == 'AWAITING_PAYMENT'
-              ? 'Kiểm tra thanh toán'
-              : 'Kiểm tra thanh toán muộn',
+      if (app['assignedKioskCode'] != null)
+        fact('Mã kiosk', valueOf(app, 'assignedKioskCode')),
+      fact('Địa điểm lắp đặt', valueOf(app, 'installationAddress')),
+      if (app['scheduledDate'] != null)
+        fact(
+          'Lịch lắp đặt',
+          '${rentalDate(app['scheduledDate'])} · ${valueOf(app, 'timeWindow', '')}',
         ),
-      ),
-    ],
-    if (app['canVoluntaryCancel'] == true) ...[
-      const SizedBox(height: 8),
-      OutlinedButton(
-        onPressed: busy ? null : () => cancel(app),
-        style: OutlinedButton.styleFrom(
-          foregroundColor: const Color(0xFFB42318),
+      if (app['assignedTechnicianName'] != null)
+        fact('Kỹ thuật viên', valueOf(app, 'assignedTechnicianName')),
+      if (app['reviewNote'] != null)
+        fact('Phản hồi quản lý', valueOf(app, 'reviewNote')),
+      if (app['reworkReason'] != null)
+        fact('Yêu cầu kiểm tra lại', valueOf(app, 'reworkReason')),
+      if (app['technicianReport'] != null)
+        fact('Báo cáo lắp đặt', valueOf(app, 'technicianReport')),
+      if (app['handoverAt'] != null)
+        fact('Đã bàn giao', dateText(app['handoverAt'])),
+      if (app['status'] == 'REFUND_PENDING' || app['status'] == 'REFUNDED')
+        refundDestination(app),
+      if (app['status'] == 'AWAITING_PAYMENT') ...[
+        if (booking?['deadline'] != null)
+          fact('Hạn thanh toán', dateText(booking?['deadline'])),
+        if (expired)
+          const InfoBox(
+            'Đã hết thời gian giữ tủ. Kiểm tra lại trạng thái hồ sơ.',
+            warning: true,
+          ),
+        const SizedBox(height: 16),
+        FilledButton(
+          onPressed: busy || expired ? null : () => pay(app),
+          child: const Text('Thanh toán phí thuê'),
         ),
-        child: const Text('Hủy hồ sơ'),
-      ),
-    ],
-  ]);
+      ],
+      if ([
+            'AWAITING_PAYMENT',
+            'CANCELLED',
+            'REJECTED',
+          ].contains(app['status']) &&
+          (app['status'] == 'AWAITING_PAYMENT' ||
+              app['paymentId'] != null)) ...[
+        const SizedBox(height: 8),
+        OutlinedButton(
+          onPressed: busy ? null : () => reconcile(app),
+          child: Text(
+            app['status'] == 'AWAITING_PAYMENT'
+                ? 'Kiểm tra thanh toán'
+                : 'Kiểm tra thanh toán muộn',
+          ),
+        ),
+      ],
+      if (app['canVoluntaryCancel'] == true) ...[
+        const SizedBox(height: 8),
+        OutlinedButton(
+          onPressed: busy ? null : () => cancel(app),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: const Color(0xFFB42318),
+          ),
+          child: const Text('Hủy hồ sơ'),
+        ),
+      ],
+    ]);
+  }
 
   Widget _offerCard() => card([
     title('Chọn kiosk cho thuê'),
@@ -785,7 +825,18 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
               (customer && application?['status'] == 'ACTIVE'))
             appView(application!)
           else
-            RentalPlans(api, customer, (_) => applicationForm(), refresh),
+            RentalPlans(
+              api,
+              customer,
+              (_) => applicationForm(),
+              refresh,
+              history: application == null
+                  ? null
+                  : ExpansionTile(
+                      title: const Text('Hồ sơ gần nhất'),
+                      children: [appView(application!)],
+                    ),
+            ),
           if (error != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
