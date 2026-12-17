@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../core/api.dart';
 import '../core/models.dart';
@@ -577,8 +578,12 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
       if (app['status'] == 'REFUND_PENDING' || app['status'] == 'REFUNDED')
         refundDestination(app),
       if (app['status'] == 'AWAITING_PAYMENT') ...[
-        if (booking?['deadline'] != null)
-          fact('Hạn thanh toán', dateText(booking?['deadline'])),
+        if (DateTime.tryParse('${booking?['deadline']}')
+            case final DateTime deadline)
+          fact(
+            'Hạn thanh toán',
+            "${DateFormat('dd/MM/yyyy HH:mm').format(deadline.toUtc().add(const Duration(hours: 7)))} (giờ Việt Nam)",
+          ),
         if (expired)
           const InfoBox(
             'Đã hết thời gian giữ tủ. Kiểm tra lại trạng thái hồ sơ.',

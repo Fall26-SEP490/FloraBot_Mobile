@@ -294,7 +294,7 @@ class _SellerRefundDetailState extends State<SellerRefundDetail>
       setState(() {
         evidence = null;
         transferredAt = null;
-        notice = 'Đã gửi chứng từ. Chờ Admin đối chiếu.';
+        notice = 'Đã gửi chứng từ. Chờ quản lý vận hành đối chiếu.';
       });
       await resource.currentState?.reload();
     } catch (e) {
@@ -388,9 +388,9 @@ class _SellerRefundDetailState extends State<SellerRefundDetail>
       final hint = !pending
           ? null
           : item['isApproved'] != true
-          ? 'Chờ Admin duyệt khoản hoàn.'
+          ? 'Chờ quản lý vận hành duyệt khoản hoàn.'
           : submission['status'] == 'PENDING_REVIEW'
-          ? 'Đã gửi chứng từ. Chờ Admin đối chiếu.'
+          ? 'Đã gửi chứng từ. Chờ quản lý vận hành đối chiếu.'
           : item['canAccessBank'] != true
           ? 'Khách chưa bổ sung tài khoản nhận hoàn trên biên nhận.'
           : canSend

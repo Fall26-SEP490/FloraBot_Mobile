@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../core/api.dart';
 import '../core/models.dart';
 import '../ui/common.dart';
+import '../ui/location_picker.dart';
 
 const rentalBoardPath = '/api/kiosk-rentals';
 
@@ -121,39 +122,50 @@ class _RentalPlansState extends State<RentalPlans> {
       'action': rename ? 'rename' : 'request',
       'id': item['id'],
     };
+    String fieldValue(String key, String? input) {
+      final value = input?.trim() ?? '';
+      return key == 'phone' ? value.replaceFirst(RegExp(r'^\+84'), '0') : value;
+    }
+
     return Form(
       child: Builder(
         builder: (ctx) => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             for (final f in fields.entries)
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: TextFormField(
-                  initialValue: rename ? item['name'] as String? : null,
-                  decoration: InputDecoration(
-                    labelText: f.value,
-                    border: const OutlineInputBorder(),
+              if (f.key == 'address')
+                _RentalAddressField(
+                  enabled: !sending,
+                  onSaved: (value) => body['address'] = value?.trim(),
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: TextFormField(
+                    initialValue: rename ? item['name'] as String? : null,
+                    decoration: InputDecoration(
+                      labelText: f.value,
+                      border: const OutlineInputBorder(),
+                    ),
+                    keyboardType: ['account', 'phone'].contains(f.key)
+                        ? TextInputType.phone
+                        : TextInputType.text,
+                    validator: (v) {
+                      final value = fieldValue(f.key, v);
+                      if (value.isEmpty &&
+                          f.key != 'note' &&
+                          (rename || f.key != 'name')) {
+                        return 'Vui lòng nhập thông tin';
+                      }
+                      if (f.key == 'phone' &&
+                          !RegExp(r'^0[35789][0-9]{8}$').hasMatch(value)) {
+                        return 'Nhập số điện thoại bắt đầu bằng 0 hoặc +84';
+                      }
+                      return null;
+                    },
+                    onSaved: (v) => body[f.key] = fieldValue(f.key, v),
                   ),
-                  keyboardType: ['account', 'phone'].contains(f.key)
-                      ? TextInputType.phone
-                      : TextInputType.text,
-                  validator: (v) {
-                    final value = v?.trim() ?? '';
-                    if (value.isEmpty &&
-                        f.key != 'note' &&
-                        (rename || f.key != 'name')) {
-                      return 'Vui lòng nhập thông tin';
-                    }
-                    if (f.key == 'phone' &&
-                        !RegExp(r'^0[35789][0-9]{8}$').hasMatch(value)) {
-                      return 'Nhập số điện thoại gồm 10 chữ số';
-                    }
-                    return null;
-                  },
-                  onSaved: (v) => body[f.key] = v?.trim(),
                 ),
-              ),
             if (!rename)
               DropdownButtonFormField<int>(
                 initialValue: slots ~/ 2,
@@ -216,8 +228,10 @@ class _RentalPlansState extends State<RentalPlans> {
       final data = snapshot.data is Map
           ? objectOf(snapshot.data)
           : <String, dynamic>{};
+      final types = itemsOf(data['types'] ?? []);
       final rows = itemsOf(data['requests'] ?? []);
       final pending = rows.where((x) => x['state'] == 'WAITING').firstOrNull;
+      final latest = rows.firstOrNull;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -240,9 +254,12 @@ class _RentalPlansState extends State<RentalPlans> {
                 children: [form(k, rename: true)],
               ),
           if (widget.history != null) widget.history!,
-          if (rows.firstOrNull?['state'] == 'REJECTED')
-            Text("Hồ sơ bị từ chối. ${rows.first['reason']}"),
-          if (rows.firstOrNull?['state'] == 'EXPIRED')
+          if (pending == null && latest?['state'] == 'REJECTED') ...[
+            Text('Yêu cầu thuê ${latest!['typeName']} chưa được duyệt'),
+            if (valueOf(latest, 'reason', '').isNotEmpty)
+              Text('Lý do từ quản lý: ${latest['reason']}'),
+          ],
+          if (pending == null && latest?['state'] == 'EXPIRED')
             const Text('Đã hết thời gian giữ tủ. Hãy chọn lại loại tủ.'),
           if (pending != null) ...[
             Text(
@@ -250,6 +267,8 @@ class _RentalPlansState extends State<RentalPlans> {
               style: Theme.of(context).textTheme.titleMedium,
             ),
             Text("${pending['address']} · ${pending['phone']}"),
+            if (pending['walk'] != null)
+              Text("${pending['walk']} ô bán tại chỗ"),
             OutlinedButton(
               onPressed: widget.refresh,
               child: const Text('Kiểm tra kết quả'),
@@ -275,7 +294,7 @@ class _RentalPlansState extends State<RentalPlans> {
             const Text(
               'Chọn loại tủ. Sau khi quản lý duyệt, bạn có 24 giờ để thanh toán theo giá đã chốt.',
             ),
-            for (final t in itemsOf(data['types']))
+            for (final t in types)
               Card(
                 child: ExpansionTile(
                   key: ValueKey(t['id']),
@@ -303,11 +322,71 @@ class _RentalPlansState extends State<RentalPlans> {
                   ],
                 ),
               ),
-            if (itemsOf(data['types']).isEmpty)
-              const Text('Tạm ngừng nhận hồ sơ mới.'),
+            if (types.isEmpty) const Text('Tạm ngừng nhận hồ sơ mới.'),
           ],
         ],
       );
     },
+  );
+}
+
+class _RentalAddressField extends StatefulWidget {
+  const _RentalAddressField({required this.enabled, required this.onSaved});
+
+  final bool enabled;
+  final FormFieldSetter<String> onSaved;
+
+  @override
+  State<_RentalAddressField> createState() => _RentalAddressFieldState();
+}
+
+class _RentalAddressFieldState extends State<_RentalAddressField> {
+  final address = TextEditingController();
+
+  @override
+  void dispose() {
+    address.dispose();
+    super.dispose();
+  }
+
+  Future<void> chooseAddress() async {
+    final location = await Navigator.of(context).push<KioskLocation>(
+      MaterialPageRoute(
+        builder: (_) =>
+            KioskLocationPicker(initialAddress: address.text.trim()),
+      ),
+    );
+    if (!mounted || location?.address == null) return;
+    address.text = location!.address!;
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 12),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextFormField(
+          controller: address,
+          enabled: widget.enabled,
+          maxLength: 200,
+          decoration: const InputDecoration(
+            labelText: 'Địa chỉ lắp đặt',
+            border: OutlineInputBorder(),
+            counterText: '',
+          ),
+          validator: (value) => (value ?? '').trim().isEmpty
+              ? 'Vui lòng nhập địa chỉ lắp đặt'
+              : null,
+          onSaved: widget.onSaved,
+        ),
+        const SizedBox(height: 6),
+        OutlinedButton.icon(
+          onPressed: widget.enabled ? chooseAddress : null,
+          icon: const Icon(Icons.place_outlined),
+          label: const Text('Chọn trên bản đồ'),
+        ),
+      ],
+    ),
   );
 }

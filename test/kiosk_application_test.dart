@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:florabot_mobile/core/api.dart';
 import 'package:florabot_mobile/core/models.dart';
 import 'package:florabot_mobile/features/kiosk_application.dart';
+import 'package:florabot_mobile/ui/location_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -92,6 +93,7 @@ void main() {
     );
     await host(tester, api);
     expect(find.text('Hạn thanh toán'), findsOneWidget);
+    expect(find.text('10/12/2000 07:00 (giờ Việt Nam)'), findsOneWidget);
     expect(find.textContaining('Đã hết thời gian giữ tủ'), findsOneWidget);
     final pay = tester.widget<FilledButton>(
       find.widgetWithText(FilledButton, 'Thanh toán phí thuê'),
@@ -99,6 +101,67 @@ void main() {
     expect(pay.onPressed, isNull);
     expect(find.text('Kiểm tra thanh toán'), findsOneWidget);
   });
+
+  testWidgets(
+    'the suggested installation address is submitted with a normalized phone',
+    (tester) async {
+      Json? submitted;
+      final api = ApiClient(
+        Uri.parse('https://example.test'),
+        transport: MockClient((request) async {
+          if (request.url.path.endsWith('/current')) return json({}, 404);
+          if (request.url.path == '/api/kiosk-rentals') {
+            if (request.method == 'POST') {
+              submitted = objectOf(jsonDecode(request.body));
+              return json({'id': 'request'});
+            }
+            return json({
+              'configured': true,
+              'units': [],
+              'requests': [],
+              'types': [
+                {
+                  'id': 'type',
+                  'name': 'Tủ 6 ô',
+                  'slots': 6,
+                  'fee': 80000,
+                  'available': 1,
+                },
+              ],
+            });
+          }
+          return setup(request);
+        }),
+      );
+      await host(tester, api);
+      await tester.tap(find.text('Tủ 6 ô · 6 ô'));
+      await tester.pumpAndSettle();
+      final phone = find.widgetWithText(TextFormField, 'Số điện thoại');
+      await tester.enterText(phone, '+84901234567');
+      final mapButton = find.text('Chọn trên bản đồ');
+      await tester.ensureVisible(mapButton);
+      await tester.tap(mapButton);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.byType(KioskLocationPicker), findsOneWidget);
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      navigator.pop<KioskLocation>((
+        point: (latitude: 10.78, longitude: 106.69),
+        address: '12 Nguyễn Huệ, Hồ Chí Minh',
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('12 Nguyễn Huệ, Hồ Chí Minh'), findsOneWidget);
+      final submit = find.text('Gửi hồ sơ chờ duyệt');
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Xác nhận'));
+      await tester.pumpAndSettle();
+      expect(submitted?['address'], '12 Nguyễn Huệ, Hồ Chí Minh');
+      expect(submitted?['phone'], '0901234567');
+      expect(submitted?.containsKey('lat'), isFalse);
+    },
+  );
 
   testWidgets('configured availability replaces the old rental form', (
     tester,

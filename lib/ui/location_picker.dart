@@ -340,6 +340,30 @@ class _KioskLocationPickerState extends State<KioskLocationPicker> {
     }
   }
 
+  Future<void> confirmLocation() async {
+    final id = ++requestId;
+    final chosen = point;
+    setState(() {
+      selecting = true;
+      searchError = null;
+    });
+    try {
+      final address = selectedAddress?.trim();
+      final resolved = address != null && address.isNotEmpty
+          ? address
+          : await places!.reverse(chosen.latitude, chosen.longitude);
+      if (!mounted || id != requestId) return;
+      if (resolved.length > 200) {
+        throw const FormatException('Địa chỉ vượt quá 200 ký tự.');
+      }
+      Navigator.pop<KioskLocation>(context, (point: chosen, address: resolved));
+    } catch (e) {
+      if (mounted && id == requestId) setState(() => searchError = '$e');
+    } finally {
+      if (mounted && id == requestId) setState(() => selecting = false);
+    }
+  }
+
   @override
   void dispose() {
     requestId++;
@@ -568,12 +592,13 @@ class _KioskLocationPickerState extends State<KioskLocationPicker> {
                         const SizedBox(height: 8),
                         FilledButton(
                           onPressed:
-                              !selected || !mapReady || selecting || searching
+                              !selected ||
+                                  moved ||
+                                  (!mapReady && selectedAddress == null) ||
+                                  selecting ||
+                                  searching
                               ? null
-                              : () => Navigator.pop<KioskLocation>(context, (
-                                  point: point,
-                                  address: selectedAddress,
-                                )),
+                              : confirmLocation,
                           child: const Text('Chọn vị trí này'),
                         ),
                       ],
