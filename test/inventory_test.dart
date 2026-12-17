@@ -489,8 +489,18 @@ void main() {
       isNull,
     );
   });
-  for (final width in [360.0, 800.0]) {
-    testWidgets('direct layout selects empty slots and confirms at $width', (
+  for (final (width, slotCount) in [
+    (360.0, 4),
+    (800.0, 4),
+    (360.0, 5),
+    (360.0, 6),
+    (800.0, 8),
+    (360.0, 10),
+    (800.0, 12),
+    (360.0, 14),
+    (800.0, 18),
+  ]) {
+    testWidgets('direct layout confirms a $slotCount-slot cabinet at $width', (
       tester,
     ) async {
       tester.view.physicalSize = Size(width, 1000);
@@ -510,15 +520,21 @@ void main() {
                       'waiting': 1,
                       'otherPreorder': false,
                       'slots': [
-                        {'id': 'slot', 'code': 'A01', 'zone': 'PREORDER'},
+                        {'id': 'slot', 'code': 'S01', 'zone': 'PREORDER'},
                         {
                           'id': 'second',
-                          'code': 'A02',
+                          'code': 'S02',
                           'zone': 'WALK_IN',
                           'reason': 'Đang giữ cho khách',
                         },
-                        {'id': 'third', 'code': 'A03', 'zone': 'WALK_IN'},
-                        {'id': 'fourth', 'code': 'A04', 'zone': null},
+                        {'id': 'third', 'code': 'S03', 'zone': 'WALK_IN'},
+                        {'id': 'fourth', 'code': 'S04', 'zone': null},
+                        for (var i = 5; i <= slotCount; i++)
+                          {
+                            'id': 'slot-$i',
+                            'code': 'S${i.toString().padLeft(2, '0')}',
+                            'zone': 'WALK_IN',
+                          },
                       ],
                     }
                   : [],
@@ -532,27 +548,46 @@ void main() {
       await render(tester, SlotLayoutPage(api, 'kiosk', [slot]));
       expect(
         tester
-            .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'A02'))
+            .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'S02'))
             .onPressed,
         isNull,
       );
       expect(find.text('Đang giữ cho khách'), findsOneWidget);
       expect(find.text('Chưa phân loại'), findsOneWidget);
-      final door = tester.getTopLeft(find.text('A01'));
-      expect(tester.getTopLeft(find.text('A02')).dx, greaterThan(door.dx));
-      expect(tester.getTopLeft(find.text('A03')).dy, greaterThan(door.dy));
-      await tester.tap(find.text('A03'));
+      Offset doorAt(int index) => tester.getTopLeft(
+        find.widgetWithText(
+          OutlinedButton,
+          'S${index.toString().padLeft(2, '0')}',
+        ),
+      );
+      final door = doorAt(1);
+      final leftCount = (slotCount + 1) ~/ 2;
+      final topRight = doorAt(leftCount + 1);
+      expect(topRight.dx, greaterThan(door.dx));
+      for (var row = 1; row <= leftCount; row++) {
+        final left = doorAt(row);
+        expect(left.dx, door.dx);
+        if (row + leftCount <= slotCount) {
+          final right = doorAt(row + leftCount);
+          expect(right.dx, topRight.dx);
+          expect(right.dy, left.dy);
+        }
+        if (row > 1) expect(left.dy, greaterThan(doorAt(row - 1).dy));
+      }
+      await tester.tap(find.text('S03'));
       await tester.pumpAndSettle();
       expect(find.text('Chuyển 1 ô sang đặt trước'), findsOneWidget);
-      await tester.tap(find.text('A01'));
+      await tester.tap(find.text('S01'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Shop sẽ tạm ẩn'), findsNothing);
       expect(
-        find.text('Sau khi đổi · 3 bán tại chỗ · 0 đặt trước'),
+        find.text('Sau khi đổi · ${slotCount - 1} bán tại chỗ · 0 đặt trước'),
         findsOneWidget,
       );
-      expect(tester.getTopLeft(find.text('A01').first), door);
-      await tester.tap(find.text('Chuyển 1 ô sang bán tại chỗ'));
+      expect(doorAt(1), door);
+      final change = find.text('Chuyển 1 ô sang bán tại chỗ');
+      await tester.ensureVisible(change);
+      await tester.tap(change);
       await tester.pumpAndSettle();
       expect(submitted, isNull);
       await tester.tap(find.text('Xác nhận'));

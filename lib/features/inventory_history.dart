@@ -551,7 +551,7 @@ class _SlotCabinet extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const Text(
-          'Sơ đồ theo mã ô',
+          'Sơ đồ tủ hoa',
           textAlign: TextAlign.center,
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
         ),
@@ -572,23 +572,22 @@ class _SlotCabinet extends StatelessWidget {
                 : LayoutBuilder(
                     builder: (context, constraints) {
                       const gap = 6.0;
-                      final largeText =
-                          MediaQuery.textScalerOf(context).scale(14) > 22;
-                      final columns = constraints.maxWidth < 190 || largeText
-                          ? 1
-                          : constraints.maxWidth >= 500 && slots.length > 6
-                          ? 3
-                          : 2;
+                      final leftCount = (slots.length + 1) ~/ 2;
+                      final doors = [
+                        for (var row = 0; row < leftCount; row++) ...[
+                          slots[row],
+                          if (row + leftCount < slots.length)
+                            slots[row + leftCount],
+                        ],
+                      ];
                       return Wrap(
                         spacing: gap,
                         runSpacing: gap,
                         children: [
-                          for (final slot in slots)
+                          for (final slot in doors)
                             SizedBox(
                               key: ValueKey(slot['id']),
-                              width:
-                                  (constraints.maxWidth - gap * (columns - 1)) /
-                                  columns,
+                              width: (constraints.maxWidth - gap) / 2,
                               child: _SlotDoor(
                                 slot: slot,
                                 selected: selected.contains(slot['id']),
