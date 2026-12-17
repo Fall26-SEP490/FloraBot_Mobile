@@ -117,13 +117,33 @@ void main() {
     }
     expect(slotOrderBlocked(slot), isFalse);
   });
+  testWidgets('stocked slot gets a prominent lock and cannot change zone', (
+    tester,
+  ) async {
+    final api = client();
+    addTearDown(api.dispose);
+    await render(
+      tester,
+      SlotLayoutPage(api, 'kiosk', [
+        {...slot, 'bouquetId': 'flower'},
+      ]),
+    );
+    expect(tester.widget<Icon>(find.byIcon(Icons.lock_rounded)).size, 24);
+    expect(
+      tester
+          .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'A01'))
+          .onPressed,
+      isNull,
+    );
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('kiosk search retains names and codes without region', (
     tester,
   ) async {
     final api = client();
     addTearDown(api.dispose);
     await render(tester, KiosksPage(api, seller));
-    expect(find.text('Kiosk Hà Nội'), findsOneWidget);
+    expect(find.text('Kiosk Hà Nội · K-HN-01'), findsOneWidget);
     expect(find.text('Mã: K-HN-01'), findsNothing);
     await tester.enterText(find.byType(TextField), 'không có');
     await tester.pumpAndSettle();

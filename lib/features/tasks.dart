@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/api.dart';
+import 'technician_task_summary.dart';
 import '../core/models.dart';
 import '../ui/common.dart';
 import 'technician_iot_health.dart';
@@ -266,6 +267,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     super.dispose();
   }
 
+  bool showAllHistory = false;
   final loadingAccess = <String, String>{};
   String get id => widget.task['id'] as String;
   bool get owner => widget.session.role == AppRole.seller;
@@ -387,6 +389,8 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
               if (detail['version'] != null) 'version': detail['version'],
               if (detail['status'] != null) 'status': detail['status'],
             };
+            final tech = widget.session.role == AppRole.technician;
+            final history = tech ? technicianHistory(detail) : <Json>[];
             final active = task['status'] == 'IN_PROGRESS';
             final inventory = data['inventory'] as Json?;
             final inventoryAction = switch (inventory?['action']) {
@@ -401,7 +405,9 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
               children: [
                 PageTitle(
                   valueOf(task, 'kioskName'),
-                  valueOf(task, 'instructions', ''),
+                  tech
+                      ? taskKindText(task['kind'])
+                      : valueOf(task, 'instructions', ''),
                   status: StatusChip(task['status']),
                 ),
                 if (data['quality'] is Map) ...[
@@ -422,16 +428,27 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                     ),
                 ],
 
-                RecordCard(
-                  title: 'Địa điểm',
-                  subtitle: valueOf(task, 'address'),
-                  onTap: () => state.run(
-                    () => navigateAddress(valueOf(task, 'address')),
+                if (tech)
+                  TechnicianTaskSummary(
+                    history: history,
+                    task: task,
+                    detail: detail,
+                    onNavigate: () => state.run(
+                      () => navigateAddress(valueOf(task, 'address')),
+                    ),
+                  )
+                else ...[
+                  RecordCard(
+                    title: 'Địa điểm',
+                    subtitle: valueOf(task, 'address'),
+                    onTap: () => state.run(
+                      () => navigateAddress(valueOf(task, 'address')),
+                    ),
                   ),
-                ),
-                Text(
-                  'Tủ: ${statusText(detail['kioskStatus'])} • Tín hiệu: ${dateText(detail['lastHeartbeatAt'])}',
-                ),
+                  Text(
+                    'Tủ: ${statusText(detail['kioskStatus'])} • Tín hiệu: ${dateText(detail['lastHeartbeatAt'])}',
+                  ),
+                ],
                 if (detail['slotCode'] != null)
                   InfoBox(
                     'Ô ${detail['slotCode']} • ${statusText(detail['slotStatus'])}',
@@ -449,7 +466,11 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                 OutlinedButton.icon(
                   onPressed: () => openTaskPage(
                     context,
-                    EvidenceGallery(widget.api, '$path/evidence'),
+                    EvidenceGallery(
+                      widget.api,
+                      '$path/evidence',
+                      technician: tech,
+                    ),
                   ),
                   icon: const Icon(Icons.photo_library_outlined),
                   label: const Text('Xem ảnh minh chứng'),
@@ -734,20 +755,39 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                 ExpansionTile(
                   tilePadding: EdgeInsets.zero,
                   title: const Text('Lịch sử công việc'),
+                  initiallyExpanded:
+                      tech &&
+                      ['SUBMITTED', 'COMPLETED'].contains(task['status']),
                   children: [
-                    for (final event in (detail['history'] as List? ?? []).map(
-                      objectOf,
-                    ))
-                      RecordCard(
-                        title: valueOf(event, 'actorName'),
-                        subtitle:
-                            '${valueOf(event, 'action')}\n${valueOf(event, 'report', '')}\n${dateText(event['createdAt'])}',
-                      ),
+                    if (tech) ...[
+                      if (history.isEmpty) const Text('Chưa có lịch sử.'),
+                      for (final event in history.take(
+                        showAllHistory ? history.length : 3,
+                      ))
+                        TechnicianEvent(event),
+                      if (history.length > 3)
+                        TextButton(
+                          onPressed: () =>
+                              setState(() => showAllHistory = !showAllHistory),
+                          child: Text(
+                            showAllHistory
+                                ? 'Thu gọn lịch sử'
+                                : 'Xem thêm ${history.length - 3} hoạt động',
+                          ),
+                        ),
+                    ] else
+                      for (final event
+                          in (detail['history'] as List? ?? []).map(objectOf))
+                        RecordCard(
+                          title: valueOf(event, 'actorName'),
+                          subtitle:
+                              '${valueOf(event, 'action')}\n${valueOf(event, 'report', '')}\n${dateText(event['createdAt'])}',
+                        ),
                     if (detail['hasMore'] == true)
                       TextButton(
                         onPressed: () => openTaskPage(
                           context,
-                          TaskHistoryPage(widget.api, path),
+                          TaskHistoryPage(widget.api, path, technician: tech),
                         ),
                         child: const Text('Xem toàn bộ lịch sử'),
                       ),

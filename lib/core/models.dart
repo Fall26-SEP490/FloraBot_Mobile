@@ -1,5 +1,26 @@
 typedef Json = Map<String, dynamic>;
 
+String kioskDisplayName(Json row) {
+  final name = valueOf(row, 'name', '').trim();
+  final code = valueOf(row, 'code', '').trim();
+  if (name.isEmpty) return code.isEmpty ? 'Kiosk' : code;
+  return code.isEmpty || name.contains(code) ? name : '$name · $code';
+}
+
+List<Json> newestFirst(List<Json> rows, {String? fallback}) {
+  int timestamp(Json row) =>
+      (DateTime.tryParse('${row['createdAt']}') ??
+              DateTime.tryParse('${row[fallback]}'))
+          ?.microsecondsSinceEpoch ??
+      0;
+  final indexed = rows.indexed.toList();
+  indexed.sort((a, b) {
+    final result = timestamp(b.$2).compareTo(timestamp(a.$2));
+    return result == 0 ? a.$1.compareTo(b.$1) : result;
+  });
+  return [for (final entry in indexed) entry.$2];
+}
+
 Json objectOf(dynamic value) {
   if (value is Map<String, dynamic>) return value;
   throw const FormatException('Dữ liệu máy chủ không đúng định dạng.');

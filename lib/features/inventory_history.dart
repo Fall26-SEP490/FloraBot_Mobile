@@ -76,7 +76,7 @@ class _InventoryHistoryPageState extends State<InventoryHistoryPage> {
       final seen = reset ? <String>{} : items.map(eventKey).toSet();
       final fresh = incoming.where((row) => seen.add(eventKey(row))).toList();
       setState(() {
-        items = reset ? fresh : [...items, ...fresh];
+        items = newestFirst(reset ? fresh : [...items, ...fresh]);
         page = nextPage;
         hasMore = result['hasMore'] == true && fresh.isNotEmpty;
       });
@@ -296,8 +296,24 @@ class _SlotLayoutPageState extends State<SlotLayoutPage> {
     },
     builder: (context, data, state) {
       final layout = objectOf(data);
-      final requests = itemsOf(layout['requests']);
-      final slots = itemsOf(layout['slots']);
+      final requests = newestFirst(itemsOf(layout['requests']));
+      final occupied = {
+        for (final row in widget.slots)
+          if (row['id'] != null && slotHasFlowers(row)) row['id'],
+      };
+      final slots = [
+        for (final row in itemsOf(layout['slots']))
+          <String, dynamic>{
+            ...row,
+            if (occupied.contains(row['id'])) ...{
+              'hasFlowers': true,
+              'reason': row['reason'] ?? 'Ô có hoa',
+            },
+          },
+      ];
+      selected.removeWhere(
+        (id) => slots.any((s) => s['id'] == id && s['reason'] != null),
+      );
       if (revision != layout['revision']) {
         selected.clear();
         revision = layout['revision'] as String?;
@@ -668,7 +684,9 @@ class _SlotDoor extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (selected || unavailable)
+                    if (slot['hasFlowers'] == true || slotHasFlowers(slot))
+                      flowerLock
+                    else if (selected || unavailable)
                       Icon(
                         selected ? Icons.check : Icons.lock_outline,
                         size: 15,

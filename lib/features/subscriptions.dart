@@ -45,7 +45,9 @@ Future<List<Json>> rentalPeriods(
       ),
     );
     rows.addAll(itemsOf(result['subscriptions'] ?? []));
-    if (result['hasMore'] != true) return rows;
+    if (result['hasMore'] != true) {
+      return newestFirst(rows, fallback: 'periodFrom');
+    }
   }
   throw const ApiError(400, 'Lịch sử kỳ thuê quá dài để tải đầy đủ.');
 }
@@ -95,6 +97,106 @@ Widget _periodFacts(Json row) => Column(
   ],
 );
 
+class _RefundHistory extends StatefulWidget {
+  const _RefundHistory(this.api, {super.key});
+  final ApiClient api;
+  @override
+  State<_RefundHistory> createState() => _RefundHistoryState();
+}
+
+class _RefundHistoryState extends State<_RefundHistory> {
+  late Future<Json> result = load();
+
+  Future<Json> load() async {
+    bool incomplete = false;
+    Future<Json> read(String path, {bool optional = false}) async {
+      try {
+        return objectOf(await widget.api.get(path));
+      } on ApiError catch (e) {
+        if (!optional || e.status != 404) incomplete = true;
+        return {};
+      }
+    }
+
+    final sources = await Future.wait([
+      read('/api/member/kiosk-applications/current', optional: true),
+      read(rentalBoardPath),
+    ]);
+    final current = sources.first;
+    // Older requests have no payout details. Never reuse the latest bank account for them.
+    final refunds = <String, Json>{};
+    if (current['status'] == 'REFUNDED' && current['id'] != null) {
+      refunds['${current['id']}'] = current;
+    }
+    for (final r in itemsOf(sources.last['requests'] ?? [])) {
+      if (r['status'] != 'REFUNDED') continue;
+      final id = valueOf(r, 'applicationId', valueOf(r, 'id', ''));
+      if (id.isNotEmpty) refunds.putIfAbsent(id, () => {...r, 'id': id});
+    }
+    return {
+      'rows': newestFirst(refunds.values.toList(), fallback: 'submittedAt'),
+      'incomplete': incomplete,
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Json>(
+    future: result,
+    builder: (context, snapshot) {
+      if (snapshot.connectionState != ConnectionState.done) {
+        return const LinearProgressIndicator();
+      }
+      final rows = itemsOf(snapshot.data?['rows'] ?? []);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (snapshot.hasError || snapshot.data?['incomplete'] == true)
+            TextButton(
+              onPressed: () => setState(() => result = load()),
+              child: const Text('Chưa tải đủ hồ sơ hoàn tiền. Thử lại'),
+            ),
+          for (final row in rows)
+            _card([
+              StatusHeading(
+                title: Text(
+                  valueOf(
+                    row,
+                    'name',
+                    valueOf(
+                      row,
+                      'typeName',
+                      valueOf(row, 'shopName', 'Hồ sơ thuê kiosk'),
+                    ),
+                  ),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: forest,
+                  ),
+                ),
+                status: const StatusChip('REFUNDED', label: 'Đã hoàn tiền'),
+              ),
+              const SizedBox(height: 8),
+              Text('Hồ sơ ${row['id'].toString().split('-').first}'),
+              if (row['createdAt'] != null)
+                Text('Ngày đăng ký: ${rentalDate(row['createdAt'])}'),
+              if (row['address'] != null) Text(row['address'].toString()),
+              if (row['annualFee'] != null)
+                Text('Phí thuê: ${money(row['annualFee'])}'),
+              if (row['bankName'] != null)
+                Text(
+                  [
+                    row['bankName'],
+                    if (row['bankAccountSuffix'] != null)
+                      '•••• ${row['bankAccountSuffix']}',
+                  ].join(' · '),
+                ),
+            ]),
+        ],
+      );
+    },
+  );
+}
+
 class SubscriptionsPage extends StatefulWidget {
   const SubscriptionsPage(this.api, this.session, {super.key});
   final ApiClient api;
@@ -118,7 +220,7 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
     load: load,
     builder: (context, data, state) {
       final rows = itemsOf(objectOf(data)['periods']);
-      final kiosks = itemsOf(objectOf(data)['kiosks']);
+      final kiosks = newestFirst(itemsOf(objectOf(data)['kiosks']));
       final history = rows
           .where(
             (r) => ![
@@ -249,13 +351,22 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
                 },
               ),
           ] else ...[
+            _RefundHistory(widget.api, key: ObjectKey(data)),
             if (history.isEmpty)
-              _card([const Text('Chưa có lịch sử kỳ thuê.')]),
+              _card([const Text('Chưa có kỳ thuê đã kết thúc.')]),
             for (final row in history.take(visibleHistory))
               _card([
                 StatusHeading(
                   title: Text(
-                    valueOf(row, 'kioskName', valueOf(row, 'packageName')),
+                    valueOf(
+                      row,
+                      'kioskName',
+                      valueOf(
+                        row,
+                        'kioskCode',
+                        valueOf(row, 'packageName', 'Kiosk'),
+                      ),
+                    ),
                     style: const TextStyle(
                       fontWeight: FontWeight.w700,
                       color: forest,

@@ -31,7 +31,7 @@ class _KiosksPageState extends State<KiosksPage> {
     load: () =>
         widget.api.get('/api/sellers/${widget.session.sellerId}/kiosks'),
     builder: (context, data, state) {
-      final kiosks = itemsOf(data)
+      final kiosks = newestFirst(itemsOf(data))
           .where(
             (row) =>
                 (filter == 'ALL' || row['status'] == filter) &&
@@ -106,7 +106,7 @@ class _KiosksPageState extends State<KiosksPage> {
                     children: [
                       Expanded(
                         child: Text(
-                          valueOf(kiosk, 'name', 'Kiosk'),
+                          kioskDisplayName(kiosk),
                           style: const TextStyle(
                             fontSize: 16,
                             height: 1.4,
@@ -209,7 +209,7 @@ class _SlotsPageState extends State<SlotsPage> {
     appBar: AppBar(
       centerTitle: true,
       title: Text(
-        valueOf(widget.kiosk, 'name', 'Kiosk'),
+        kioskDisplayName(widget.kiosk),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
@@ -234,7 +234,9 @@ class _SlotsPageState extends State<SlotsPage> {
           onSelected: (value) async {
             await openPage(
               context,
-              value == 'history' ? 'Lịch sử tại tủ' : 'Đổi loại ô',
+              value == 'history'
+                  ? 'Lịch sử · ${kioskDisplayName(widget.kiosk)}'
+                  : 'Đổi loại ô',
               value == 'history'
                   ? InventoryHistoryPage(widget.api, '${widget.kiosk['id']}')
                   : SlotLayoutPage(
@@ -352,11 +354,12 @@ class _SlotsPageState extends State<SlotsPage> {
               ),
             for (final row in slots)
               InventoryTile(
+                leading: slotHasFlowers(row) ? flowerLock : null,
                 title: 'Ô ${valueOf(row, 'slotCode')}',
                 description: slotZoneLabel(row['zone']),
                 state: slotStateLabel(row),
                 lines: [
-                  if (row['bouquetId'] != null)
+                  if (slotHasFlowers(row))
                     valueOf(row, 'productName', 'Đã có bó hoa')
                   else
                     'Chưa nạp hoa',

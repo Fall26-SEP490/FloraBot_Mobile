@@ -72,6 +72,29 @@ Future<void> fillDraft(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('seller new rental hides refunded application', (tester) async {
+    final api = ApiClient(
+      Uri.parse('https://example.test'),
+      transport: MockClient((r) async {
+        if (r.url.path.endsWith('/current')) {
+          return json({...awaiting, 'status': 'REFUNDED'});
+        }
+        if (r.url.path.endsWith('/kiosk-rentals')) {
+          return json({
+            'types': [],
+            'requests': [],
+            'units': [],
+            'configured': true,
+          });
+        }
+        return setup(r);
+      }),
+    );
+    await host(tester, api);
+    expect(find.text('Hồ sơ gần nhất'), findsNothing);
+    expect(find.text('Đã hoàn tiền'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('only the matching booking can expire checkout', (tester) async {
     final api = ApiClient(
       Uri.parse('https://example.test'),
