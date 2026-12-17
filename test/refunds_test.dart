@@ -63,7 +63,7 @@ void main() {
       }),
     );
     await showDetail(tester, api);
-    expect(find.text('Chờ Admin duyệt khoản hoàn.'), findsOneWidget);
+    expect(find.text('Chờ quản lý vận hành duyệt khoản hoàn.'), findsOneWidget);
     expect(find.text('Xem tài khoản nhận hoàn'), findsNothing);
     current = detail(bank: false);
     await tester
@@ -97,7 +97,7 @@ void main() {
       );
       await showDetail(tester, api);
       expect(find.text('Bị từ chối'), findsOneWidget);
-    expect(find.text('Chứng từ lần 2'), findsOneWidget);
+      expect(find.text('Chứng từ lần 2'), findsOneWidget);
       expect(
         find.text('Lý do từ chối: Ảnh không rõ mã giao dịch'),
         findsOneWidget,
@@ -127,7 +127,10 @@ void main() {
       ),
     );
     await showDetail(tester, api);
-    expect(find.text('Đã gửi chứng từ. Chờ Admin đối chiếu.'), findsOneWidget);
+    expect(
+      find.text('Đã gửi chứng từ. Chờ quản lý vận hành đối chiếu.'),
+      findsOneWidget,
+    );
     expect(find.text('Xem tài khoản nhận hoàn'), findsNothing);
     expect(find.text('Gửi chứng từ chuyển khoản'), findsNothing);
   });
