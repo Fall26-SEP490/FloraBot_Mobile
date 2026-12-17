@@ -517,6 +517,8 @@ void main() {
                           'zone': 'WALK_IN',
                           'reason': 'Đang giữ cho khách',
                         },
+                        {'id': 'third', 'code': 'A03', 'zone': 'WALK_IN'},
+                        {'id': 'fourth', 'code': 'A04', 'zone': null},
                       ],
                     }
                   : [],
@@ -534,9 +536,22 @@ void main() {
             .onPressed,
         isNull,
       );
+      expect(find.text('Đang giữ cho khách'), findsOneWidget);
+      expect(find.text('Chưa phân loại'), findsOneWidget);
+      final door = tester.getTopLeft(find.text('A01'));
+      expect(tester.getTopLeft(find.text('A02')).dx, greaterThan(door.dx));
+      expect(tester.getTopLeft(find.text('A03')).dy, greaterThan(door.dy));
+      await tester.tap(find.text('A03'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chuyển 1 ô sang đặt trước'), findsOneWidget);
       await tester.tap(find.text('A01'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Shop sẽ tạm ẩn'), findsOneWidget);
+      expect(find.textContaining('Shop sẽ tạm ẩn'), findsNothing);
+      expect(
+        find.text('Sau khi đổi · 3 bán tại chỗ · 0 đặt trước'),
+        findsOneWidget,
+      );
+      expect(tester.getTopLeft(find.text('A01').first), door);
       await tester.tap(find.text('Chuyển 1 ô sang bán tại chỗ'));
       await tester.pumpAndSettle();
       expect(submitted, isNull);

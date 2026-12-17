@@ -313,127 +313,96 @@ class _SlotLayoutPageState extends State<SlotLayoutPage> {
       final next = pre + (toPre ? chosen.length : -chosen.length);
       final after =
           'Sau khi đổi · ${walk + pre - next} bán tại chỗ · $next đặt trước';
-      final waiting = layout['waiting'] ?? 0;
-      final warning = [
-        if (next == 0)
-          layout['otherPreorder'] == true
-              ? 'Tủ này sẽ tạm ngừng nhận đơn đặt trước mới.'
-              : 'Shop sẽ tạm ẩn khỏi danh mục đặt trước đến khi có lại ô đặt trước.',
-        if (next == walk + pre) 'Tủ sẽ tạm ngừng bán tại chỗ.',
-        if (waiting != 0)
-          'Cần giữ $waiting ô cho đơn chưa nạp. Hãy chuyển đủ ô sang đặt trước khi giao hoa.',
-      ].join('\n');
-      Widget group(String zone, String title, Color color) {
-        final rows = slots.where((s) => s['zone'] == zone).toList();
-        if (rows.isEmpty) return const SizedBox.shrink();
-        final free = rows.where((s) => s['reason'] == null).toList();
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '$title (${rows.length})',
-                    style: TextStyle(fontWeight: FontWeight.bold, color: color),
-                  ),
-                ),
-                TextButton(
-                  onPressed: !editable || free.isEmpty
-                      ? null
-                      : () => setState(() {
-                          selected
-                            ..clear()
-                            ..addAll(free.map((s) => s['id'] as String));
-                        }),
-                  child: Text('Chọn tất cả (${free.length})'),
-                ),
-              ],
-            ),
-            LayoutBuilder(
-              builder: (context, box) {
-                final count = (box.maxWidth / 122).floor().clamp(1, 4);
-                return Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final row in rows)
-                      SizedBox(
-                        width: (box.maxWidth - 8 * (count - 1)) / count,
-                        child: Semantics(
-                          selected: selected.contains(row['id']),
-                          child: OutlinedButton(
-                            style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.all(10),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              side: BorderSide(
-                                color: editable && row['reason'] == null
-                                    ? color
-                                    : Colors.black26,
-                              ),
-                              foregroundColor: selected.contains(row['id'])
-                                  ? Colors.white
-                                  : color,
-                              backgroundColor: selected.contains(row['id'])
-                                  ? color
-                                  : color.withValues(alpha: 0.04),
-                            ),
-                            onPressed: !editable || row['reason'] != null
-                                ? null
-                                : () => setState(() {
-                                    if (from != zone) selected.clear();
-                                    final id = row['id'] as String;
-                                    if (!selected.remove(id)) selected.add(id);
-                                  }),
-                            child: Column(
-                              children: [
-                                Text(
-                                  "${row['code']}${selected.contains(row['id']) ? ' ✓' : ''}",
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                Text(
-                                  row['reason']?.toString() ?? 'Trống',
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(fontSize: 12),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                );
-              },
-            ),
-          ],
-        );
-      }
-
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            blocked?.toString() ?? 'Chọn một hoặc nhiều ô trống cùng loại.',
-            style: const TextStyle(fontWeight: FontWeight.w600),
+          if (blocked != null) ...[
+            InfoBox(blocked.toString(), warning: true),
+            const SizedBox(height: 12),
+          ],
+          _SlotCabinet(
+            slots: slots,
+            selected: selected,
+            onSelect: editable
+                ? (row) => setState(() {
+                    if (from != row['zone']) selected.clear();
+                    final id = row['id'] as String;
+                    if (!selected.remove(id)) selected.add(id);
+                  })
+                : null,
           ),
-          if (waiting != 0)
-            Text(
-              'Còn $waiting đơn cần nạp hoa.',
-              style: const TextStyle(color: Color(0xff8b4a02)),
-            ),
-          group('WALK_IN', 'Bán tại chỗ', forest),
-          group('PREORDER', 'Đặt trước', const Color(0xff205887)),
-          for (final row in slots.where((s) => s['zone'] == null))
-            Text("${row['code']} · Chưa phân loại"),
+          const SizedBox(height: 14),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final zone in _slotZoneLabels.keys)
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                      left: zone == 'PREORDER' ? 4 : 0,
+                      right: zone == 'WALK_IN' ? 4 : 0,
+                    ),
+                    child: _SlotZoneTotal(
+                      zone: zone,
+                      total: zone == 'WALK_IN' ? walk : pre,
+                      free: slots
+                          .where(
+                            (slot) =>
+                                slot['zone'] == zone && slot['reason'] == null,
+                          )
+                          .toList(),
+                      onSelect: editable
+                          ? (free) => setState(() {
+                              selected
+                                ..clear()
+                                ..addAll(
+                                  free.map((slot) => slot['id'] as String),
+                                );
+                            })
+                          : null,
+                    ),
+                  ),
+                ),
+            ],
+          ),
           if (chosen.isNotEmpty) ...[
             const SizedBox(height: 16),
-            Text(after),
-            if (warning.isNotEmpty)
-              Text(warning, style: const TextStyle(color: Color(0xff844509))),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: const Color(0xFFF2F7F3),
+                border: Border.all(color: const Color(0xFFD9E6DB)),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      chosen.map((slot) => slot['code']).join(', '),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: forest,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 3,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(_slotZoneLabels[from] ?? ''),
+                        const Icon(Icons.arrow_forward, size: 15),
+                        Text(_slotZoneLabels[toPre ? 'PREORDER' : 'WALK_IN']!),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(after),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
             FilledButton(
               onPressed: !editable
                   ? null
@@ -447,7 +416,7 @@ class _SlotLayoutPageState extends State<SlotLayoutPage> {
                       if (!await confirm(
                             context,
                             'Chuyển $codes sang $target?',
-                            '$after\n$warning',
+                            after,
                           ) ||
                           !context.mounted) {
                         return;
@@ -542,4 +511,260 @@ class _SlotLayoutPageState extends State<SlotLayoutPage> {
       );
     },
   );
+}
+
+const _slotZoneLabels = {'WALK_IN': 'Bán tại chỗ', 'PREORDER': 'Đặt trước'};
+
+Color _slotInk(String? zone) =>
+    zone == 'PREORDER' ? const Color(0xFF204C77) : forest;
+
+Color _slotFill(String? zone) =>
+    zone == 'PREORDER' ? const Color(0xFFEDF4FD) : const Color(0xFFEDF6EF);
+
+class _SlotCabinet extends StatelessWidget {
+  const _SlotCabinet({
+    required this.slots,
+    required this.selected,
+    required this.onSelect,
+  });
+
+  final List<Json> slots;
+  final Set<String> selected;
+  final ValueChanged<Json>? onSelect;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.fromLTRB(10, 9, 10, 13),
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: const Color(0xFF1B342B)),
+      gradient: const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xFF406457), Color(0xFF203A32)],
+      ),
+      boxShadow: const [
+        BoxShadow(color: Color(0xFFD8E5DC), offset: Offset(0, 4)),
+      ],
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'Sơ đồ theo mã ô',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 8),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: const Color(0xFF162F26),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(6),
+            child: slots.isEmpty
+                ? const Text(
+                    'Tủ chưa có ô.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.white),
+                  )
+                : LayoutBuilder(
+                    builder: (context, constraints) {
+                      const gap = 6.0;
+                      final largeText =
+                          MediaQuery.textScalerOf(context).scale(14) > 22;
+                      final columns = constraints.maxWidth < 190 || largeText
+                          ? 1
+                          : constraints.maxWidth >= 500 && slots.length > 6
+                          ? 3
+                          : 2;
+                      return Wrap(
+                        spacing: gap,
+                        runSpacing: gap,
+                        children: [
+                          for (final slot in slots)
+                            SizedBox(
+                              key: ValueKey(slot['id']),
+                              width:
+                                  (constraints.maxWidth - gap * (columns - 1)) /
+                                  columns,
+                              child: _SlotDoor(
+                                slot: slot,
+                                selected: selected.contains(slot['id']),
+                                onPressed:
+                                    onSelect == null ||
+                                        slot['zone'] == null ||
+                                        slot['reason'] != null
+                                    ? null
+                                    : () => onSelect!(slot),
+                              ),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _SlotDoor extends StatelessWidget {
+  const _SlotDoor({
+    required this.slot,
+    required this.selected,
+    required this.onPressed,
+  });
+
+  final Json slot;
+  final bool selected;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final zone = slot['zone'] as String?;
+    final unavailable = zone == null || slot['reason'] != null;
+    final ink = unavailable ? const Color(0xFF4C5C53) : _slotInk(zone);
+    final fill = unavailable ? const Color(0xFFEDF1EE) : _slotFill(zone);
+    final foreground = selected ? Colors.white : ink;
+    return Stack(
+      alignment: Alignment.centerRight,
+      children: [
+        Semantics(
+          selected: selected,
+          child: OutlinedButton(
+            onPressed: onPressed,
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(98),
+              padding: const EdgeInsets.fromLTRB(9, 8, 17, 8),
+              alignment: Alignment.centerLeft,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(6),
+              ),
+              side: BorderSide(
+                color: selected
+                    ? const Color(0xFFA6C5B1)
+                    : const Color(0xFFA8BDB1),
+                width: selected ? 2 : 1,
+              ),
+              foregroundColor: foreground,
+              disabledForegroundColor: foreground,
+              backgroundColor: selected ? ink : fill,
+              disabledBackgroundColor: selected ? ink : fill,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        valueOf(slot, 'code'),
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    if (selected || unavailable)
+                      Icon(
+                        selected ? Icons.check : Icons.lock_outline,
+                        size: 15,
+                      ),
+                  ],
+                ),
+                Text(
+                  _slotZoneLabels[zone] ?? 'Chưa phân loại',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  slot['reason']?.toString() ??
+                      (zone == null ? 'Chưa thể đổi' : 'Trống'),
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+        ),
+        Positioned(
+          right: 5,
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: foreground.withValues(alpha: 0.5),
+                borderRadius: BorderRadius.circular(2),
+              ),
+              child: const SizedBox(width: 3, height: 14),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SlotZoneTotal extends StatelessWidget {
+  const _SlotZoneTotal({
+    required this.zone,
+    required this.total,
+    required this.free,
+    required this.onSelect,
+  });
+
+  final String zone;
+  final int total;
+  final List<Json> free;
+  final ValueChanged<List<Json>>? onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = _slotInk(zone);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(10, 10, 10, 4),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(9),
+        color: _slotFill(zone),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 7,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(_slotZoneLabels[zone]!, style: TextStyle(color: ink)),
+              Text(
+                '$total',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: ink,
+                ),
+              ),
+            ],
+          ),
+          if (free.isNotEmpty)
+            TextButton(
+              style: TextButton.styleFrom(
+                padding: EdgeInsets.zero,
+                alignment: Alignment.centerLeft,
+                foregroundColor: ink,
+                textStyle: const TextStyle(
+                  fontSize: 12,
+                  decoration: TextDecoration.underline,
+                ),
+              ),
+              onPressed: onSelect == null ? null : () => onSelect!(free),
+              child: Text('Chọn tất cả ${free.length} ô trống'),
+            ),
+        ],
+      ),
+    );
+  }
 }
