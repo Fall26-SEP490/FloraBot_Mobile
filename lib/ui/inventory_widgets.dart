@@ -130,16 +130,31 @@ class InventoryStatus extends StatelessWidget {
   );
 }
 
+const flowerLock = Icon(
+  Icons.lock_rounded,
+  size: 24,
+  color: Color(0xFFB45309),
+  semanticLabel: 'Ô có hoa',
+);
+
+bool slotHasFlowers(Json row) =>
+    row['bouquetId'] != null ||
+    row['status'] == 'STOCKED' ||
+    row['reason'] == 'Cảm biến báo có hoa' ||
+    row['reason'] == 'Chờ khách lấy hoặc thu hồi hoa';
+
 class InventoryTile extends StatelessWidget {
   const InventoryTile({
     required this.title,
     required this.description,
     required this.state,
     required this.onTap,
+    this.leading,
     this.lines = const [],
     this.action,
     super.key,
   });
+  final Widget? leading;
   final String title, description, state;
   final List<String> lines;
   final VoidCallback onTap;
@@ -164,6 +179,7 @@ class InventoryTile extends StatelessWidget {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (leading != null) ...[leading!, const SizedBox(width: 8)],
                   Expanded(
                     child: Text(
                       title,

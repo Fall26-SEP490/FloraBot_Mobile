@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../core/api.dart';
+import 'technician_task_summary.dart';
 import '../core/models.dart';
 import '../ui/common.dart';
 
@@ -9,8 +10,9 @@ Future<void> openTaskPage(BuildContext context, Widget page) =>
     Navigator.push<void>(context, MaterialPageRoute(builder: (_) => page));
 
 class ApiPhoto extends StatefulWidget {
-  const ApiPhoto(this.api, this.path, {super.key});
+  const ApiPhoto(this.api, this.path, {super.key, this.fit = BoxFit.cover});
   final ApiClient api;
+  final BoxFit fit;
   final String path;
   @override
   State<ApiPhoto> createState() => _ApiPhotoState();
@@ -79,7 +81,7 @@ class _ApiPhotoState extends State<ApiPhoto> {
             snapshot.data!,
             height: 180,
             width: double.infinity,
-            fit: BoxFit.cover,
+            fit: widget.fit,
           ),
         ),
       );
@@ -88,7 +90,13 @@ class _ApiPhotoState extends State<ApiPhoto> {
 }
 
 class EvidenceGallery extends StatefulWidget {
-  const EvidenceGallery(this.api, this.base, {super.key});
+  const EvidenceGallery(
+    this.api,
+    this.base, {
+    super.key,
+    this.technician = false,
+  });
+  final bool technician;
   final ApiClient api;
   final String base;
   @override
@@ -111,7 +119,11 @@ class _EvidenceGalleryState extends State<EvidenceGallery> {
             padding: const EdgeInsets.only(bottom: 16),
             child: Column(
               children: [
-                ApiPhoto(widget.api, '${widget.base}/${item['id']}'),
+                ApiPhoto(
+                  widget.api,
+                  '${widget.base}/${item['id']}',
+                  fit: widget.technician ? BoxFit.contain : BoxFit.cover,
+                ),
                 Text(
                   dateText(item['createdAt']),
                   style: Theme.of(context).textTheme.bodySmall,
@@ -145,7 +157,13 @@ class _EvidenceGalleryState extends State<EvidenceGallery> {
 }
 
 class TaskHistoryPage extends StatefulWidget {
-  const TaskHistoryPage(this.api, this.base, {super.key});
+  const TaskHistoryPage(
+    this.api,
+    this.base, {
+    super.key,
+    this.technician = false,
+  });
+  final bool technician;
   final ApiClient api;
   final String base;
   @override
@@ -161,17 +179,22 @@ class _TaskHistoryPageState extends State<TaskHistoryPage> {
     load: () => widget.api.get('${widget.base}?page=$page'),
     builder: (context, data, state) {
       final detail = objectOf(data);
-      final history = itemsOf(detail['history'] ?? []);
+      final history = widget.technician
+          ? technicianHistory(detail)
+          : itemsOf(detail['history'] ?? []);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (history.isEmpty) const InfoBox('Chưa có lịch sử.'),
           for (final row in history)
-            RecordCard(
-              title: valueOf(row, 'actorName'),
-              subtitle:
-                  '${statusText(row['fromStatus'])} → ${statusText(row['toStatus'])}\n${valueOf(row, 'report', '')}\n${dateText(row['createdAt'])}',
-            ),
+            if (widget.technician)
+              TechnicianEvent(row)
+            else
+              RecordCard(
+                title: valueOf(row, 'actorName'),
+                subtitle:
+                    '${statusText(row['fromStatus'])} → ${statusText(row['toStatus'])}\n${valueOf(row, 'report', '')}\n${dateText(row['createdAt'])}',
+              ),
           if (page > 1 || detail['hasMore'] == true)
             Wrap(
               alignment: WrapAlignment.center,

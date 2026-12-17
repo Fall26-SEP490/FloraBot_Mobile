@@ -107,7 +107,17 @@ class _TechnicianIoTHealthState extends State<TechnicianIoTHealth> {
         const LinearProgressIndicator(minHeight: 2),
       if (_failed)
         const InfoBox('Chưa tải được tín hiệu. Thử lại nhé.', warning: true),
-      if (health != null) ...[
+      if (health != null &&
+          !widget.wholeKiosk &&
+          !fresh &&
+          health['kioskStatus'] == 'DISABLED') ...[
+        const Text('Tủ đã ngừng hoạt động. Chưa có tín hiệu mới từ các ô tủ.'),
+        if (checkedAt != null)
+          Text(
+            'Lần đo gần nhất: ${dateText(health['observedAt'])}',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+      ] else if (health != null) ...[
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(

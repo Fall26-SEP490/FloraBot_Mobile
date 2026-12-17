@@ -65,6 +65,8 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
     ])
       key: TextEditingController(),
   };
+  bool get showPrevious =>
+      application != null && (customer || application?['status'] != 'REFUNDED');
   bool get customer => widget.session.role == AppRole.customer;
   final form = GlobalKey<FormState>();
   Json? application, shop, paymentBooking;
@@ -797,7 +799,7 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
             style: TextStyle(fontSize: 12, color: Color(0xFF617568)),
           ),
         ]),
-        if (application != null)
+        if (showPrevious)
           ExpansionTile(
             tilePadding: const EdgeInsets.symmetric(horizontal: 4),
             title: const Text(
@@ -835,7 +837,7 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
               customer,
               (_) => applicationForm(),
               refresh,
-              history: application == null
+              history: !showPrevious
                   ? null
                   : ExpansionTile(
                       title: const Text('Hồ sơ gần nhất'),

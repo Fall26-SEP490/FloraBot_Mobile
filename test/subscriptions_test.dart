@@ -55,6 +55,58 @@ Future<void> host(WidgetTester tester, ApiClient api, Widget child) async {
 }
 
 void main() {
+  test('kiosk identity and stable latest-first ordering', () {
+    expect(kioskDisplayName({'name': ' ', 'code': 'K-1'}), 'K-1');
+    expect(kioskDisplayName({'name': 'Tủ A', 'code': 'K-1'}), 'Tủ A · K-1');
+    expect(
+      newestFirst([
+        {'createdAt': '2026-01-01'},
+        {'createdAt': '2026-05-01'},
+        {'id': 1},
+        {'id': 2},
+      ]).map((r) => r['createdAt'] ?? r['id']),
+      ['2026-05-01', '2026-01-01', 1, 2],
+    );
+  });
+
+  testWidgets(
+    'refund history merges by application and keeps payout details private to that row',
+    (tester) async {
+      final api = ApiClient(
+        Uri.parse('https://example.test'),
+        transport: MockClient((r) async {
+          if (r.url.path.endsWith('/kiosks')) return json([]);
+          if (r.url.path.endsWith('/current')) {
+            return json({
+              'status': 'REFUNDED',
+              'id': 'latest',
+              'shopName': 'Shop A',
+              'bankName': 'MB',
+              'bankAccountSuffix': '1234',
+            });
+          }
+          if (r.url.path.endsWith('/kiosk-rentals')) {
+            return json({
+              'requests': [
+                {'status': 'REFUNDED', 'applicationId': 'latest'},
+                {'status': 'REFUNDED', 'applicationId': 'old', 'name': 'Tủ cũ'},
+                {'status': 'REFUND_PENDING', 'applicationId': 'pending'},
+              ],
+            });
+          }
+          return json({'subscriptions': []});
+        }),
+      );
+      await host(tester, api, SubscriptionsPage(api, seller));
+      expect(find.text('Đã hoàn tiền'), findsNothing);
+      await tester.tap(find.text('Lịch sử'));
+      await tester.pumpAndSettle();
+      expect(find.text('Đã hoàn tiền'), findsNWidgets(2));
+      expect(find.text('Tủ cũ'), findsOneWidget);
+      expect(find.textContaining('1234'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets(
     'rental detail reads all kiosk pages before offering renewal actions',
     (tester) async {
