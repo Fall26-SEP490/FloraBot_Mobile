@@ -6,10 +6,18 @@ import '../core/api.dart';
 import '../core/models.dart';
 import '../ui/common.dart';
 import 'technician_iot_health.dart';
+import 'installation_esp32.dart';
 import 'seller_tasks.dart';
 import 'task_support.dart';
 import 'staff_stock.dart';
 import 'preorder_support.dart' show normalizeOrderQuery;
+
+const _technicianTaskStatusLabels = {
+  'ASSIGNED': 'Cần bắt đầu',
+  'IN_PROGRESS': 'Đang làm',
+  'SUBMITTED': 'Chờ quản lý duyệt',
+  'COMPLETED': 'Đã hoàn thành',
+};
 
 class TasksPage extends StatefulWidget {
   const TasksPage(this.api, this.session, {super.key});
@@ -22,6 +30,7 @@ class TasksPage extends StatefulWidget {
 class _TasksPageState extends State<TasksPage> {
   String filter = '', query = '', kiosk = '';
   int page = 1;
+  bool history = false;
   final resourceKey = GlobalKey<ResourceViewState>();
 
   Future<List<Json>> load() async {
@@ -50,7 +59,20 @@ class _TasksPageState extends State<TasksPage> {
       resourceKey: widget.session.id,
       load: load,
       builder: (context, data, state) {
-        final tasks = itemsOf(data);
+        final technician = widget.session.role == AppRole.technician;
+        final statuses = technician
+            ? ['', ..._technicianTaskStatusLabels.keys, 'CANCELLED']
+            : history
+            ? ['', 'COMPLETED', 'CANCELLED']
+            : ['', 'ASSIGNED', 'IN_PROGRESS', 'SUBMITTED'];
+        final tasks = itemsOf(data)
+            .where((row) => technician || statuses.contains(row['status']))
+            .toList();
+        final counts = <String, int>{};
+        for (final task in tasks) {
+          final status = valueOf(task, 'status', '');
+          counts.update(status, (count) => count + 1, ifAbsent: () => 1);
+        }
         final kiosks = {
           for (final row in tasks)
             valueOf(row, 'kioskId'): valueOf(row, 'kioskName'),
@@ -85,22 +107,33 @@ class _TasksPageState extends State<TasksPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const PageTitle('Công việc của tôi', ''),
+            if (!technician) ...[
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(value: false, label: Text('Đang xử lý')),
+                  ButtonSegment(value: true, label: Text('Lịch sử công việc')),
+                ],
+                selected: {history},
+                onSelectionChanged: (selected) => setState(() {
+                  history = selected.single;
+                  filter = '';
+                  kiosk = '';
+                  page = 1;
+                }),
+              ),
+              const SizedBox(height: 12),
+            ],
             Wrap(
               spacing: 6,
               runSpacing: 2,
               children: [
-                for (final code in [
-                  '',
-                  'ASSIGNED',
-                  'IN_PROGRESS',
-                  'SUBMITTED',
-                  'COMPLETED',
-                  'CANCELLED',
-                ])
+                for (final code in statuses)
                   ChoiceChip(
                     selected: filter == code,
                     label: Text(
-                      code.isEmpty
+                      technician
+                          ? '${code.isEmpty ? 'Tất cả' : _technicianTaskStatusLabels[code] ?? statusText(code)} ${code.isEmpty ? tasks.length : counts[code] ?? 0}'
+                          : code.isEmpty
                           ? 'Tất cả'
                           : code == 'IN_PROGRESS'
                           ? 'Đang làm'
@@ -513,10 +546,12 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                         .map(objectOf)
                         .where((s) => s['zone'] == 'PREORDER')
                         .toList();
-                    final assignedOrder =
-                        preorders.length == 1 ? preorders.first : null;
-                    final assignedSlot =
-                        validSlots.length == 1 ? validSlots.first : null;
+                    final assignedOrder = preorders.length == 1
+                        ? preorders.first
+                        : null;
+                    final assignedSlot = validSlots.length == 1
+                        ? validSlots.first
+                        : null;
                     if (validSlots.isEmpty) {
                       return const [
                         InfoBox(
@@ -535,9 +570,10 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                     }
                     final requestId = '${assignedOrder['requestId']}';
                     final slotCode = valueOf(assignedSlot, 'slotCode');
-                    final accessories = (assignedOrder['accessories'] as List? ?? [])
-                        .map(objectOf)
-                        .toList();
+                    final accessories =
+                        (assignedOrder['accessories'] as List? ?? [])
+                            .map(objectOf)
+                            .toList();
                     final accessoryText = accessories.isEmpty
                         ? ''
                         : '\nPhụ kiện kèm theo: ${accessories.map((a) => '${valueOf(a, 'name')} x${a['quantity'] ?? 1}').join(', ')}';
@@ -559,10 +595,10 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                           onPressed: state.busy
                               ? null
                               : () => staffPreorderOpen(
-                                    state,
-                                    assignedOrder,
-                                    assignedSlot,
-                                  ),
+                                  state,
+                                  assignedOrder,
+                                  assignedSlot,
+                                ),
                           icon: const Icon(Icons.lock_open_outlined),
                           label: Text(
                             hasAccess
@@ -575,10 +611,10 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                           onPressed: state.busy
                               ? null
                               : () => staffPreorderFulfill(
-                                    state,
-                                    assignedOrder,
-                                    assignedSlot,
-                                  ),
+                                  state,
+                                  assignedOrder,
+                                  assignedSlot,
+                                ),
                           icon: const Icon(Icons.check_circle_outline),
                           label: Text('Xác nhận đã nạp vào ô $slotCode'),
                         ),
@@ -892,6 +928,12 @@ class InstallationDetail extends StatelessWidget {
             Text(
               'Liên hệ: ${valueOf(row, 'phone')}\n${valueOf(row, 'contactEmail')}',
             ),
+            if ([
+              'SCHEDULED',
+              'INSTALLING',
+              'AWAITING_HANDOVER',
+            ].contains(row['status']))
+              InstallationEsp32(api, '$base/esp32-config', key: ValueKey(id)),
             if (row['reworkReason'] != null)
               InfoBox('Yêu cầu làm lại: ${row['reworkReason']}', warning: true),
             if (row['status'] == 'SCHEDULED')

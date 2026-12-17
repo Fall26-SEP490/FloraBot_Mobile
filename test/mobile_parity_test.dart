@@ -16,6 +16,8 @@ import 'package:florabot_mobile/features/kiosk_application.dart';
 import 'package:florabot_mobile/features/seasonal_export.dart';
 import 'package:florabot_mobile/features/seasonal_advice.dart';
 import 'package:florabot_mobile/features/staff_stock.dart';
+import 'package:florabot_mobile/features/receipt.dart';
+import 'package:florabot_mobile/features/tasks.dart';
 import 'package:florabot_mobile/features/task_support.dart';
 
 http.Response json(Object value, [int status = 200]) => http.Response(
@@ -39,6 +41,141 @@ Future<void> tapBusyModal(WidgetTester tester, String text) async {
 }
 
 void main() {
+  test('receipt QR accepts a FloraBot receipt link with valid credentials', () {
+    const id = '11111111-1111-1111-1111-111111111111';
+    expect(
+      receiptAccessFromQr(
+        'https://florabot.site/receipt#order=$id&token=ABCD2345',
+      ),
+      (orderId: id, token: 'ABCD2345'),
+    );
+    expect(
+      receiptAccessFromQr(
+        'https://example.test/receipt#order=$id&token=ABCD2345',
+      ),
+      isNull,
+    );
+    expect(
+      receiptAccessFromQr('https://florabot.site/receipt#order=$id&token=%00'),
+      isNull,
+    );
+  });
+
+  testWidgets(
+    'kiosk receipt uses its code and updates after a pickup request',
+    (tester) async {
+      const orderId = '11111111-1111-1111-1111-111111111111';
+      const code = 'ABCD2345';
+      final requests = <String>[];
+      final api = ApiClient(
+        Uri.parse('https://example.test'),
+        transport: MockClient((request) async {
+          expect(request.headers['Authorization'], isNull);
+          requests.add(request.url.path);
+          final input = objectOf(jsonDecode(request.body));
+          expect(input['trackingToken'], code);
+          if (request.url.path.endsWith('/pickup')) {
+            expect(request.url.path, '/api/receipts/$orderId/pickup');
+            return json({'result': 'command'});
+          }
+          expect(input['orderId'], orderId);
+          final refreshed = requests.length > 1;
+          return json({
+            'orderCode': 'BIO-01',
+            'status': refreshed ? 'COMPLETED' : 'PAID',
+            'total': 50000,
+            'refunds': {},
+            'items': [
+              {
+                'name': 'Hoa',
+                'quantity': 1,
+                'unitPrice': 50000,
+                'total': 50000,
+              },
+            ],
+          });
+        }),
+      )..accessToken = 'signed-in-test';
+      addTearDown(api.dispose);
+      await largeScreen(tester);
+      await tester.pumpWidget(
+        host(
+          Builder(
+            builder: (context) => TextButton(
+              onPressed: () => openReceiptLookup(context, api),
+              child: const Text('Mở tra cứu'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Mở tra cứu'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'ID biên nhận'),
+        orderId,
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Mã biên nhận 8 ký tự'),
+        code.toLowerCase(),
+      );
+      await tester.tap(find.text('Tra cứu'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mở cửa lại'));
+      await tester.pumpAndSettle();
+      expect(requests, [
+        '/api/receipts/lookup',
+        '/api/receipts/$orderId/pickup',
+        '/api/receipts/lookup',
+      ]);
+      expect(find.text('Mở cửa lại'), findsNothing);
+      expect(find.textContaining('Đã gửi lệnh mở cửa'), findsOneWidget);
+    },
+  );
+
+  testWidgets('staff work and history show separate task lists', (
+    tester,
+  ) async {
+    final api = ApiClient(
+      Uri.parse('https://example.test'),
+      transport: MockClient((request) async {
+        expect(request.url.path, '/api/staff/tasks');
+        return json({
+          'items': [
+            {
+              'id': 'assigned',
+              'status': 'ASSIGNED',
+              'kioskId': 'a',
+              'kioskName': 'Tủ cần nạp',
+            },
+            {
+              'id': 'done',
+              'status': 'COMPLETED',
+              'kioskId': 'b',
+              'kioskName': 'Tủ đã nạp',
+            },
+          ],
+          'hasMore': false,
+        });
+      }),
+    );
+    addTearDown(api.dispose);
+    await largeScreen(tester);
+    final session = Session.fromJson({
+      'id': 'staff',
+      'role': 'SELLER_STAFF',
+      'sellerId': 'shop',
+      'name': 'Nhân viên',
+    });
+    await tester.pumpWidget(host(TasksPage(api, session)));
+    await tester.pumpAndSettle();
+    expect(find.text('Tủ cần nạp'), findsOneWidget);
+    expect(find.text('Tủ đã nạp'), findsNothing);
+    await tester.tap(find.text('Lịch sử công việc'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tủ cần nạp'), findsNothing);
+    expect(find.text('Tủ đã nạp'), findsOneWidget);
+  });
+
   test('Excel export preserves text IDs and treats formulas as text', () {
     final bytes = seasonalExcel(
       'invoice_id,product_id,product_name,paid_date,quantity,season,holiday\r\n000123,000456,"=SUM(1,2) & Hoa",2026-11-27,3,AUTUMN,\r\n',

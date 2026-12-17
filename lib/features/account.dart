@@ -10,6 +10,27 @@ import '../core/models.dart';
 import '../ui/common.dart';
 import 'auth_screens.dart';
 import 'kiosk_application.dart';
+import 'personal_refund_profile.dart';
+import 'receipt.dart';
+
+const _profileGenders = {
+  'MALE': 'Nam',
+  'FEMALE': 'Nữ',
+  'OTHER': 'Khác',
+  'UNDISCLOSED': 'Không tiết lộ',
+  '': 'Chưa chọn',
+};
+
+bool _validProfileBirthDate(String input) {
+  if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(input)) {
+    return false;
+  }
+  final date = DateTime.tryParse(input);
+  if (date == null || date.toIso8601String().split('T').first != input) {
+    return false;
+  }
+  return !date.isAfter(DateUtils.dateOnly(DateTime.now()));
+}
 
 class AccountPage extends StatelessWidget {
   const AccountPage(this.auth, this.session, {super.key});
@@ -52,9 +73,40 @@ class AccountPage extends StatelessWidget {
                   required: false,
                   lines: 3,
                 ),
+                InputSpec(
+                  'gender',
+                  'Giới tính',
+                  initial: valueOf(row, 'gender', ''),
+                  required: false,
+                  choices: _profileGenders,
+                ),
+                InputSpec(
+                  'dateOfBirth',
+                  'Ngày sinh (YYYY-MM-DD)',
+                  initial: valueOf(row, 'dateOfBirth', ''),
+                  required: false,
+                ),
               ]);
               if (form == null) return;
-              await api.put('/api/account/profile', form);
+              final date = form['dateOfBirth']!;
+              final gender = form['gender']!;
+              if (date.isNotEmpty && !_validProfileBirthDate(date)) {
+                throw const ApiError(
+                  400,
+                  'Nhập ngày sinh hợp lệ theo định dạng YYYY-MM-DD.',
+                );
+              }
+              await api.put('/api/account/profile', {
+                'fullName': form['fullName'],
+                'phone': form['phone'],
+                'address': form['address'],
+                if (gender.isNotEmpty) 'gender': gender,
+                if (gender.isEmpty && row['gender'] != null)
+                  'clearGender': true,
+                if (date.isNotEmpty) 'dateOfBirth': date,
+                if (date.isEmpty && row['dateOfBirth'] != null)
+                  'clearDateOfBirth': true,
+              });
               await auth.revalidate();
               if (context.mounted) message(context, 'Đã lưu hồ sơ.');
             });
@@ -89,6 +141,14 @@ class AccountPage extends StatelessWidget {
           _ProfileSection(
             padding: EdgeInsets.zero,
             children: [
+              if (session.role == AppRole.seller)
+                _ProfileAction(
+                  onPressed: state.busy
+                      ? null
+                      : () => openPersonalRefundProfile(context, api),
+                  icon: const Icon(Icons.account_balance_outlined),
+                  label: const Text('Tài khoản ngân hàng cá nhân'),
+                ),
               _ProfileAction(
                 onPressed: state.busy
                     ? null
@@ -308,6 +368,16 @@ class AccountPage extends StatelessWidget {
           if (session.role == AppRole.customer) ...[
             const SizedBox(height: 16),
             OutlinedButton.icon(
+              onPressed: () => openReceiptLookup(context, api),
+              icon: const Icon(Icons.receipt_long_outlined),
+              label: const Text('Tra cứu biên nhận'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => scanKioskReceipt(context, api),
+              icon: const Icon(Icons.qr_code_scanner),
+              label: const Text('Quét QR biên nhận'),
+            ),
+            OutlinedButton.icon(
               onPressed: () => Navigator.push<void>(
                 context,
                 MaterialPageRoute(
@@ -439,6 +509,10 @@ class _ProfileIdentity extends StatelessWidget {
           contact(Icons.phone_outlined, valueOf(row, 'phone')),
         if (valueOf(row, 'address', '').trim().isNotEmpty)
           contact(Icons.location_on_outlined, valueOf(row, 'address')),
+        if (_profileGenders[row['gender']] case final label?)
+          contact(Icons.person_outline, label),
+        if (row['dateOfBirth'] != null)
+          contact(Icons.cake_outlined, valueOf(row, 'dateOfBirth')),
       ],
     );
   }

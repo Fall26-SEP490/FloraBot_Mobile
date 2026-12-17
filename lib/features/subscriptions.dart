@@ -8,6 +8,7 @@ import 'payment_qr.dart';
 import '../ui/inventory_widgets.dart';
 import 'inventory.dart' show openPage;
 import 'kiosk_application.dart';
+import 'rental_plans.dart' show rentalBoardPath;
 
 const rentalLabels = {
   'ACTIVE': 'Đang hiệu lực',
@@ -287,6 +288,18 @@ class KioskRentalDetail extends StatelessWidget {
   Future<List<Json>> load() =>
       rentalPeriods(api, session.sellerId!, kioskId: kioskId);
 
+  Future<num?> nextFee() async {
+    try {
+      final board = objectOf(await api.get(rentalBoardPath));
+      final unit = itemsOf(
+        board['units'] ?? [],
+      ).where((row) => row['id'] == kioskId).firstOrNull;
+      return num.tryParse('${unit?['nextFee']}');
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> pay(BuildContext context, Json pending) async {
     final fresh = await load();
     if (!fresh.any(
@@ -318,9 +331,13 @@ class KioskRentalDetail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ResourceView(
-    load: load,
+    load: () async {
+      final quote = nextFee();
+      return (rows: await load(), fee: quote);
+    },
     builder: (context, data, state) {
-      final rows = itemsOf(data);
+      final detail = data as ({List<Json> rows, Future<num?> fee});
+      final rows = detail.rows;
       final current = _findPeriod(rows, kioskId, ['ACTIVE', 'PAST_DUE']);
       final pending = _findPeriod(rows, kioskId, ['PENDING_PAYMENT']);
       return Column(
@@ -405,6 +422,14 @@ class KioskRentalDetail extends StatelessWidget {
           else ...[
             if (current == null)
               _card([const Text('Chưa có kỳ thuê đang hiệu lực.')]),
+            FutureBuilder<num?>(
+              future: detail.fee,
+              builder: (_, quote) => quote.data == null
+                  ? const SizedBox.shrink()
+                  : _card([
+                      Text('Giá gia hạn hiện tại · ${money(quote.data)}/năm'),
+                    ]),
+            ),
             FilledButton(
               onPressed: state.busy
                   ? null

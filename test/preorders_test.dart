@@ -692,7 +692,7 @@ void main() {
     );
   }
 
-  testWidgets('paid cancellation explicitly warns refund is pending admin', (
+  testWidgets('paid cancellation explains who processes the refund', (
     tester,
   ) async {
     final row = {...sample(), 'orderStatus': 'PAID'};
@@ -718,7 +718,8 @@ void main() {
       'Không thể chuẩn bị hoa',
     );
     await tapModal(tester, find.text('Xem lại yêu cầu hủy'));
-    expect(find.textContaining('tiền chưa được hoàn ngay'), findsOneWidget);
+    expect(find.textContaining('Quản lý vận hành'), findsOneWidget);
+    expect(find.textContaining('Tiền chưa được hoàn ngay'), findsOneWidget);
     expect(body, isNull);
     await tester.tap(find.text('Xác nhận'));
     await tester.pumpAndSettle();

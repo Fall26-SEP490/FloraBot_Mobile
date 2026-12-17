@@ -10,6 +10,7 @@ import 'auth_screens.dart';
 import 'chat.dart';
 import 'inventory.dart';
 import 'orders.dart';
+import 'receipt.dart';
 import 'tasks.dart';
 import 'technician_iot_health.dart';
 import 'seller_overview.dart';
@@ -83,6 +84,11 @@ class _GuestWorkspaceState extends State<GuestWorkspace> {
             toolbarHeight: 64,
             title: const BrandWordmark(height: 52),
             actions: [
+              IconButton(
+                tooltip: 'Tra cứu biên nhận',
+                onPressed: () => openReceiptLookup(context, widget.auth.api),
+                icon: const Icon(Icons.receipt_long_outlined),
+              ),
               TextButton(
                 onPressed: () {
                   widget.onClearPending?.call();

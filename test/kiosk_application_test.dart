@@ -71,6 +71,53 @@ Future<void> fillDraft(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('only the matching booking can expire checkout', (tester) async {
+    final api = ApiClient(
+      Uri.parse('https://example.test'),
+      transport: MockClient((request) async {
+        if (request.url.path.endsWith('/current')) return json(awaiting);
+        if (request.url.path == '/api/kiosk-rentals') {
+          return json({
+            'requests': [
+              {
+                'applicationId': 'previous-application',
+                'deadline': '2099-01-01T00:00:00Z',
+              },
+              {'applicationId': 'app', 'deadline': '2000-12-10T00:00:00Z'},
+            ],
+          });
+        }
+        return setup(request);
+      }),
+    );
+    await host(tester, api);
+    expect(find.text('Hạn thanh toán'), findsOneWidget);
+    expect(find.textContaining('Đã hết thời gian giữ tủ'), findsOneWidget);
+    final pay = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Thanh toán phí thuê'),
+    );
+    expect(pay.onPressed, isNull);
+    expect(find.text('Kiểm tra thanh toán'), findsOneWidget);
+  });
+
+  testWidgets('configured availability replaces the old rental form', (
+    tester,
+  ) async {
+    final api = ApiClient(
+      Uri.parse('https://example.test'),
+      transport: MockClient((request) async {
+        if (request.url.path.endsWith('/current')) return json({}, 404);
+        if (request.url.path == '/api/kiosk-rentals') {
+          return json({'configured': false, 'units': [], 'requests': []});
+        }
+        return setup(request);
+      }),
+    );
+    await host(tester, api);
+    expect(find.text('Tạm ngừng nhận hồ sơ mới.'), findsOneWidget);
+    expect(find.text('K-01 · Tủ Nguyễn Trãi'), findsNothing);
+  });
+
   testWidgets('out of stock type is labelled', (tester) async {
     final api = ApiClient(
       Uri.parse('https://example.test'),
@@ -247,88 +294,108 @@ void main() {
     },
   );
 
-  for (final cancelling in [true, false]) {
-    testWidgets(
-      cancelling
-          ? 'paid cancellation includes bank and phone'
-          : 'seller can supplement a pending refund',
-      (tester) async {
-        Json? sent;
-        final current = {
-          ...awaiting,
-          'status': cancelling ? 'PAID_REVIEW' : 'REFUND_PENDING',
-          'canVoluntaryCancel': cancelling,
-          'phone': '0901234567',
-        };
-        final updated = {
-          ...current,
-          'status': 'REFUND_PENDING',
-          'canVoluntaryCancel': false,
-          'bankName': 'Ngoại thương Việt Nam',
-          'bankHolder': 'NGUYEN VAN A',
-          'bankAccountSuffix': '6789',
-        };
-        final api = ApiClient(
-          Uri.parse('https://example.test'),
-          transport: MockClient((request) async {
-            final path = request.url.path;
-            if (path.endsWith('/current')) {
-              return json(sent == null ? current : updated);
-            }
-            if (path.endsWith(
-              cancelling ? '/cancel' : '/refund/bank-details',
-            )) {
-              sent = jsonDecode(request.body) as Json;
-              return cancelling ? json(updated) : http.Response('', 204);
-            }
-            return setup(request);
-          }),
-        );
-        await host(tester, api);
-        await tester.tap(
-          find.text(cancelling ? 'Hủy hồ sơ' : 'Bổ sung tài khoản nhận hoàn'),
-        );
-        await tester.pumpAndSettle();
-        final bank = find.widgetWithText(TextFormField, 'Tên ngân hàng');
-        await tester.tap(bank);
-        await tester.pumpAndSettle();
-        await tester.enterText(
-          find.widgetWithText(TextField, 'Tìm theo tên hoặc mã ngân hàng'),
-          'vcb',
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Ngoại thương Việt Nam'));
-        await tester.pumpAndSettle();
-        if (cancelling) {
-          await tester.enterText(
-            find.widgetWithText(TextFormField, 'Lý do hủy'),
-            'Không còn nhu cầu',
-          );
+  testWidgets('paid seller cancellation sends only the reason', (tester) async {
+    Json? sent;
+    final api = ApiClient(
+      Uri.parse('https://example.test'),
+      transport: MockClient((r) async {
+        if (r.url.path.endsWith('/cancel')) {
+          sent = jsonDecode(r.body) as Json;
+          return json({
+            ...awaiting,
+            'status': 'REFUND_PENDING',
+            'canVoluntaryCancel': false,
+          });
         }
-        await tester.enterText(
-          find.widgetWithText(TextFormField, 'Tên chủ tài khoản'),
-          'NGUYEN VAN A',
-        );
-        await tester.enterText(
-          find.widgetWithText(TextFormField, 'Số tài khoản ngân hàng'),
-          '0123456789',
-        );
-        final submit = find.text(cancelling ? 'Xác nhận hủy' : 'Lưu thông tin');
-        await tester.ensureVisible(submit);
-        await tester.tap(submit);
-        await tester.pumpAndSettle();
-        expect(sent, {
-          if (cancelling) 'reason': 'Không còn nhu cầu',
-          'bankName': 'Ngoại thương Việt Nam',
-          'bankHolder': 'NGUYEN VAN A',
-          'bankAccountNumber': '0123456789',
-          'contactPhone': '0901234567',
-        });
-        expect(find.textContaining('••••6789'), findsOneWidget);
-        expect(find.text('0123456789'), findsNothing);
-      },
+        if (r.url.path.endsWith('/current')) {
+          return json({...awaiting, 'status': 'PAID_REVIEW'});
+        }
+        return setup(r);
+      }),
     );
-  }
+    await host(tester, api);
+    await tester.tap(find.text('Hủy hồ sơ'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextFormField), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField), 'Không còn nhu cầu');
+    await tester.tap(find.text('Tiếp tục'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Xác nhận'));
+    await tester.pumpAndSettle();
+    expect(sent, {'reason': 'Không còn nhu cầu'});
+    expect(find.text('Mở hồ sơ cá nhân'), findsOneWidget);
+  });
+
+  testWidgets('pending refund opens and saves the personal profile', (
+    tester,
+  ) async {
+    Json? sent;
+    final api = ApiClient(
+      Uri.parse('https://example.test'),
+      transport: MockClient((r) async {
+        if (r.url.path.endsWith('/current')) {
+          return json({
+            ...awaiting,
+            'status': 'REFUND_PENDING',
+            'canVoluntaryCancel': false,
+          });
+        }
+        if (r.url.path == '/api/account/profile') {
+          if (r.method == 'PUT') sent = jsonDecode(r.body) as Json;
+          return json({
+            'fullName': 'Nguyễn Văn A',
+            'phone': '0901234567',
+            'address': 'Hà Nội',
+            if (sent != null)
+              'bank': {
+                'bankName': 'Ngoại thương Việt Nam',
+                'accountHolder': 'NGUYEN VAN A',
+                'accountLast4': '6789',
+                'accountNumber': '0123456789',
+              },
+          });
+        }
+        expect(r.method, 'GET');
+        return setup(r);
+      }),
+    );
+    await host(tester, api);
+    await tester.tap(find.text('Mở hồ sơ cá nhân'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cập nhật thông tin'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextFormField, 'Tên ngân hàng'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Tìm theo tên hoặc mã ngân hàng'),
+      'vcb',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ngoại thương Việt Nam'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Tên chủ tài khoản'),
+      'NGUYEN VAN A',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Số tài khoản ngân hàng'),
+      '0123456789',
+    );
+    await tester.tap(find.text('Lưu thông tin'));
+    await tester.pumpAndSettle();
+    expect(sent, {
+      'fullName': 'Nguyễn Văn A',
+      'phone': '0901234567',
+      'address': 'Hà Nội',
+      'bank': {
+        'bankName': 'Ngoại thương Việt Nam',
+        'accountHolder': 'NGUYEN VAN A',
+        'accountNumber': '0123456789',
+      },
+    });
+    expect(find.textContaining('••••6789'), findsOneWidget);
+    expect(find.textContaining('0123456789'), findsNothing);
+  });
 
   testWidgets(
     'existing pending application resumes native payment and reconciles on server',

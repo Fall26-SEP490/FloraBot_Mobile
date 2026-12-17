@@ -544,6 +544,12 @@ class _SlotDetailState extends State<SlotDetail> {
                             '$base/${current['id']}/report-issue',
                             {'reason': f['reason']},
                           );
+                          if (context.mounted) {
+                            message(
+                              context,
+                              'Đã gửi sự cố cửa/ô tủ đến quản lý vận hành để theo dõi.',
+                            );
+                          }
                         }
                       }),
                 child: const Text('Ghi nhận lỗi phiên'),
