@@ -231,7 +231,13 @@ class _CustomerPreorderFormPageState extends State<CustomerPreorderFormPage> {
     return matches.values.toList();
   }
 
+  int _selectionVersion = 0;
   Future<void> _loadKiosks({required bool useInitialRows}) async {
+    final version = ++_selectionVersion;
+    final time = _pickupDateTime;
+    final query = time != null && isValidPreorderPickup(time)
+        ? '?pickupAt=${Uri.encodeQueryComponent(time.toUtc().toIso8601String())}'
+        : '';
     if (!mounted) return;
     setState(() {
       _kiosksLoading = true;
@@ -274,20 +280,27 @@ class _CustomerPreorderFormPageState extends State<CustomerPreorderFormPage> {
           final kid = '${entry['kioskId']}';
           try {
             final resp = objectOf(
-              await widget.api.get('/api/kiosks/$kid/preorder-availability'),
+              await widget.api.get(
+                '/api/kiosks/$kid/preorder-availability$query',
+              ),
             );
             // Real backend always includes `available`; treat absent field in minimal mocks as available.
             final isAvailable = resp.containsKey('available')
                 ? resp['available'] == true
                 : true;
-            if (isAvailable) eligible.add(entry);
+            if (isAvailable ||
+                (query.isNotEmpty &&
+                    resp['status'] != 'PICKUP_UNAVAILABLE' &&
+                    resp['status'] == null)) {
+              eligible.add(entry);
+            }
           } catch (_) {
             failedChecks++;
           }
         }),
       );
 
-      if (!mounted) return;
+      if (!mounted || version != _selectionVersion) return;
       if (failedChecks == candidates.length) {
         setState(() {
           _eligibleKiosks = const [];
@@ -429,7 +442,7 @@ class _CustomerPreorderFormPageState extends State<CustomerPreorderFormPage> {
         _pickupError = '';
         _error = '';
       });
-      await _triggerSlotAvailabilityCheck();
+      await _loadKiosks(useInitialRows: true);
     }
   }
 
@@ -1132,7 +1145,7 @@ class _CustomerPreorderFormPageState extends State<CustomerPreorderFormPage> {
                               _pickupError = '';
                               _error = '';
                             });
-                            _triggerSlotAvailabilityCheck();
+                            _loadKiosks(useInitialRows: true);
                           },
                   ),
                 ],

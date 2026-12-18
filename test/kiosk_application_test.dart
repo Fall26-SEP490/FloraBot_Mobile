@@ -182,7 +182,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(submitted?['address'], '12 Nguyễn Huệ, Hồ Chí Minh');
       expect(submitted?['phone'], '0901234567');
-      expect(submitted?.containsKey('lat'), isFalse);
+      expect(submitted?['lat'], 10.78);
+      expect(submitted?['lng'], 106.69);
+      expect(submitted?['region'], 'HCM');
     },
   );
 

@@ -2,7 +2,8 @@ export 'refunds.dart' show SellerRefundsPage, SellerRefundDetail;
 export 'complaints.dart' show ComplaintsPage, ComplaintDetail;
 export 'payment_channel.dart' show PaymentChannelPage;
 import '../ui/catalog_widgets.dart';
-import 'inventory.dart' show integerInput, openPage;
+import 'inventory.dart' show integerInput, openPage, SlotsPage;
+import 'orders.dart' show OrdersPage;
 import 'package:flutter/material.dart';
 import '../core/api.dart';
 import '../core/models.dart';
@@ -142,13 +143,18 @@ class _AccessoriesPageState extends State<AccessoriesPage> {
                     state.busy || uncertainRestocks.contains('${item['id']}')
                     ? null
                     : () => state.run(() async {
-                        final form = await askForm(context, 'Bổ sung tồn kho', [
-                          const InputSpec(
-                            'quantity',
-                            'Số lượng thêm',
-                            numeric: true,
-                          ),
-                        ], submitLabel: 'Kiểm tra số lượng');
+                        final form = await askForm(
+                          context,
+                          'Bổ sung tồn kho',
+                          [
+                            const InputSpec(
+                              'quantity',
+                              'Số lượng thêm',
+                              numeric: true,
+                            ),
+                          ],
+                          submitLabel: 'Kiểm tra số lượng',
+                        );
                         if (form == null || !context.mounted) return;
                         final qty = integerInput(form['quantity']);
                         final current =
@@ -331,6 +337,83 @@ class TerminationDetail extends StatelessWidget {
               onPressed: state.busy
                   ? null
                   : () => state.run(() async {
+                      final rows = itemsOf(await api.get('/api/kiosk-leases'));
+                      if (!context.mounted) return;
+                      final row = rows
+                          .where((r) => r['id'] == kiosk['id'])
+                          .firstOrNull;
+                      if (row == null) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Chưa kiểm tra được tủ. Hãy tải lại.',
+                            ),
+                          ),
+                        );
+                        return;
+                      }
+                      final counts = objectOf(row['checks']);
+                      const labels = {
+                        'flowers': 'Bó hoa',
+                        'slots': 'Ô đang giữ',
+                        'extras': 'Phụ kiện',
+                        'orders': 'Đơn chưa xong',
+                        'requests': 'Yêu cầu đặt trước',
+                        'tasks': 'Công việc đang mở',
+                        'issues': 'Khiếu nại',
+                        'payments': 'Thanh toán chờ',
+                        'unlocks': 'Lượt mở tủ',
+                      };
+                      final active = counts.entries.where(
+                        (e) => e.value is num && e.value > 0,
+                      );
+                      if (active.isNotEmpty) {
+                        final next = await showDialog<String>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: const Text('Chưa thể trả tủ'),
+                            scrollable: true,
+                            content: Text(
+                              active
+                                  .map(
+                                    (e) =>
+                                        '${labels[e.key] ?? e.key} · ${e.value}',
+                                  )
+                                  .join('\n'),
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(ctx),
+                                child: const Text('Đóng'),
+                              ),
+                              TextButton(
+                                onPressed: () => Navigator.pop(ctx, 'orders'),
+                                child: const Text('Xem đơn'),
+                              ),
+                              FilledButton(
+                                onPressed: () => Navigator.pop(ctx, 'stock'),
+                                child: const Text('Thu hồi hoa'),
+                              ),
+                            ],
+                          ),
+                        );
+                        if (next != null && context.mounted) {
+                          if (next == 'stock') {
+                            await openPage(
+                              context,
+                              'Ô tủ',
+                              SlotsPage(api, session, kiosk),
+                            );
+                          } else {
+                            await openPage(
+                              context,
+                              'Đơn hàng',
+                              OrdersPage(api, session),
+                            );
+                          }
+                        }
+                        return;
+                      }
                       final form = await askForm(context, 'Yêu cầu chấm dứt', [
                         const InputSpec(
                           'reason',

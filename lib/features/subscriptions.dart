@@ -206,6 +206,17 @@ class SubscriptionsPage extends StatefulWidget {
 }
 
 class _SubscriptionsPageState extends State<SubscriptionsPage> {
+  Future<List<Json>> alerts() async {
+    try {
+      return itemsOf(await widget.api.get('/api/kiosk-leases'));
+    } on ApiError catch (e) {
+      if (e.status == 404) {
+        return [];
+      }
+      rethrow;
+    }
+  }
+
   int tab = 0, visibleHistory = 15;
   Future<Json> load() async {
     final result = await Future.wait([
@@ -242,6 +253,36 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          FutureBuilder<List<Json>>(
+            future: alerts(),
+            builder: (ctx, snap) {
+              if (snap.hasError) {
+                return const Text(
+                  'Chưa tải được cảnh báo thuê tủ. Hãy tải lại.',
+                );
+              }
+              return Column(
+                children: [
+                  for (final row in snap.data ?? <Json>[])
+                    if (itemsOf(row['alerts'] ?? []).isNotEmpty)
+                      Card(
+                        child: ListTile(
+                          leading: const Icon(Icons.access_time),
+                          title: Text('${row['name']} · ${row['code']}'),
+                          subtitle: Text(
+                            [
+                              for (final a in itemsOf(row['alerts']))
+                                '${a['message']}',
+                              if (row['collectBy'] != null)
+                                'Hạn thu hồi: ${DateFormat('HH:mm dd/MM/yyyy').format(DateTime.parse(row['collectBy']).toLocal())}',
+                            ].join('\n'),
+                          ),
+                        ),
+                      ),
+                ],
+              );
+            },
+          ),
           FilledButton.icon(
             onPressed: () async {
               await openPage(

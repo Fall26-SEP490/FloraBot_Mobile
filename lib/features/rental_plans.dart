@@ -136,7 +136,30 @@ class _RentalPlansState extends State<RentalPlans> {
               if (f.key == 'address')
                 _RentalAddressField(
                   enabled: !sending,
-                  onSaved: (value) => body['address'] = value?.trim(),
+                  onSaved: (value) {
+                    final text = value.address!.trim();
+                    body['address'] = text;
+                    body['lat'] = value.point.latitude;
+                    body['lng'] = value.point.longitude;
+                    final parts = text
+                        .split(',')
+                        .map((e) => e.trim())
+                        .where(
+                          (e) => ![
+                            'việt nam',
+                            'vietnam',
+                            '',
+                          ].contains(e.toLowerCase()),
+                        );
+                    final city = parts.lastOrNull ?? 'VN';
+                    body['region'] = city.contains('Hồ Chí Minh')
+                        ? 'HCM'
+                        : city.contains('Hà Nội')
+                        ? 'HN'
+                        : city.contains('Đà Nẵng')
+                        ? 'DN'
+                        : city;
+                  },
                 )
               else
                 Padding(
@@ -334,7 +357,7 @@ class _RentalAddressField extends StatefulWidget {
   const _RentalAddressField({required this.enabled, required this.onSaved});
 
   final bool enabled;
-  final FormFieldSetter<String> onSaved;
+  final ValueChanged<KioskLocation> onSaved;
 
   @override
   State<_RentalAddressField> createState() => _RentalAddressFieldState();
@@ -342,6 +365,7 @@ class _RentalAddressField extends StatefulWidget {
 
 class _RentalAddressFieldState extends State<_RentalAddressField> {
   final address = TextEditingController();
+  KioskLocation? selected;
 
   @override
   void dispose() {
@@ -358,6 +382,7 @@ class _RentalAddressFieldState extends State<_RentalAddressField> {
     );
     if (!mounted || location?.address == null) return;
     address.text = location!.address!;
+    setState(() => selected = location);
   }
 
   @override
@@ -377,14 +402,21 @@ class _RentalAddressFieldState extends State<_RentalAddressField> {
           ),
           validator: (value) => (value ?? '').trim().isEmpty
               ? 'Vui lòng nhập địa chỉ lắp đặt'
+              : selected == null
+              ? 'Hãy chọn vị trí trên bản đồ'
               : null,
-          onSaved: widget.onSaved,
+          onChanged: (_) => setState(() => selected = null),
+          onSaved: (_) => widget.onSaved(selected!),
         ),
         const SizedBox(height: 6),
         OutlinedButton.icon(
           onPressed: widget.enabled ? chooseAddress : null,
           icon: const Icon(Icons.place_outlined),
-          label: const Text('Chọn trên bản đồ'),
+          label: Text(
+            selected == null
+                ? 'Chọn trên bản đồ'
+                : 'Đã chọn vị trí · Chỉnh lại',
+          ),
         ),
       ],
     ),
