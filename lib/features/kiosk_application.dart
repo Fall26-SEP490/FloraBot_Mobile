@@ -8,7 +8,6 @@ import '../core/models.dart';
 import '../ui/common.dart';
 import 'payment_qr.dart';
 import 'rental_plans.dart';
-import '../ui/vietnam_bank_picker.dart';
 import 'personal_refund_profile.dart';
 import 'subscriptions.dart' show rentalDate;
 
@@ -55,14 +54,7 @@ class KioskApplicationPage extends StatefulWidget {
 class _KioskApplicationPageState extends State<KioskApplicationPage>
     with WidgetsBindingObserver {
   final customerFields = {
-    for (final key in [
-      'shopName',
-      'phone',
-      'contactEmail',
-      'bankName',
-      'bankHolder',
-      'bankAccountNumber',
-    ])
+    for (final key in ['shopName', 'phone', 'contactEmail'])
       key: TextEditingController(),
   };
   bool get showPrevious =>
@@ -463,23 +455,7 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
             'Tài khoản nhận hoàn',
             '${app['bankName']} · ${app['bankHolder']} · ••••${app['bankAccountSuffix']}',
           ),
-        if (!customer && app['status'] == 'REFUND_PENDING' && !hasBank) ...[
-          const SizedBox(height: 12),
-          const InfoBox(
-            'Kiểm tra số điện thoại và tài khoản ngân hàng trong Hồ sơ cá nhân để Quản lý vận hành có thể duyệt hoàn phí.',
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: busy
-                ? null
-                : () async {
-                    await openPersonalRefundProfile(context, api);
-                    if (mounted) await refresh();
-                  },
-            icon: const Icon(Icons.account_balance_outlined),
-            label: const Text('Mở hồ sơ cá nhân'),
-          ),
-        ],
+        if (!hasBank && app['status'] != 'REFUNDED') RefundProfilePreview(api),
       ],
     );
   }
@@ -577,7 +553,12 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
         fact('Báo cáo lắp đặt', valueOf(app, 'technicianReport')),
       if (app['handoverAt'] != null)
         fact('Đã bàn giao', dateText(app['handoverAt'])),
-      if (app['status'] == 'REFUND_PENDING' || app['status'] == 'REFUNDED')
+      if (const [
+        'AWAITING_PAYMENT',
+        'PAID_REVIEW',
+        'REFUND_PENDING',
+        'REFUNDED',
+      ].contains(app['status']))
         refundDestination(app),
       if (app['status'] == 'AWAITING_PAYMENT') ...[
         if (DateTime.tryParse('${booking?['deadline']}')
@@ -689,48 +670,36 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
       'shopName': 'Tên shop',
       'phone': 'Số điện thoại',
       'contactEmail': 'Email liên hệ',
-      'bankName': 'Ngân hàng',
-      'bankHolder': 'Chủ tài khoản',
-      'bankAccountNumber': 'Số tài khoản',
     }.entries)
       Padding(
         padding: const EdgeInsets.only(top: 12),
-        child: entry.key == 'bankName'
-            ? VietnamBankField(
-                controller: customerFields['bankName']!,
-                enabled: !busy,
-              )
-            : TextFormField(
-                controller: customerFields[entry.key],
-                enabled: !busy,
-                keyboardType: ['phone', 'bankAccountNumber'].contains(entry.key)
-                    ? TextInputType.phone
-                    : entry.key == 'contactEmail'
-                    ? TextInputType.emailAddress
-                    : TextInputType.text,
-                decoration: InputDecoration(labelText: entry.value),
-                validator: (value) {
-                  final text = (value ?? '').trim();
-                  if (text.isEmpty) return 'Nhập ${entry.value.toLowerCase()}.';
-                  if (entry.key == 'shopName' &&
-                      (text.length < 2 || text.length > 120)) {
-                    return 'Tên shop từ 2 đến 120 ký tự.';
-                  }
-                  if (entry.key == 'contactEmail' &&
-                      !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(text)) {
-                    return 'Email chưa hợp lệ.';
-                  }
-                  if (entry.key == 'phone' &&
-                      !RegExp(r'^\+?[0-9]{9,15}$').hasMatch(text)) {
-                    return 'Số điện thoại chưa hợp lệ.';
-                  }
-                  if (entry.key == 'bankAccountNumber' &&
-                      !RegExp(r'^[0-9]{6,30}$').hasMatch(text)) {
-                    return 'Số tài khoản từ 6 đến 30 chữ số.';
-                  }
-                  return null;
-                },
-              ),
+        child: TextFormField(
+          controller: customerFields[entry.key],
+          enabled: !busy,
+          keyboardType: entry.key == 'phone'
+              ? TextInputType.phone
+              : entry.key == 'contactEmail'
+              ? TextInputType.emailAddress
+              : TextInputType.text,
+          decoration: InputDecoration(labelText: entry.value),
+          validator: (value) {
+            final text = (value ?? '').trim();
+            if (text.isEmpty) return 'Nhập ${entry.value.toLowerCase()}.';
+            if (entry.key == 'shopName' &&
+                (text.length < 2 || text.length > 120)) {
+              return 'Tên shop từ 2 đến 120 ký tự.';
+            }
+            if (entry.key == 'contactEmail' &&
+                !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(text)) {
+              return 'Email chưa hợp lệ.';
+            }
+            if (entry.key == 'phone' &&
+                !RegExp(r'^\+?[0-9]{9,15}$').hasMatch(text)) {
+              return 'Số điện thoại chưa hợp lệ.';
+            }
+            return null;
+          },
+        ),
       ),
   ]);
 

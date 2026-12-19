@@ -5,6 +5,7 @@ import '../core/api.dart';
 import '../core/models.dart';
 import '../ui/common.dart';
 import '../ui/location_picker.dart';
+import 'personal_refund_profile.dart';
 
 const rentalBoardPath = '/api/kiosk-rentals';
 
@@ -107,13 +108,7 @@ class _RentalPlansState extends State<RentalPlans> {
       if (!rename) ...{
         'phone': 'Số điện thoại',
         'address': 'Địa chỉ lắp đặt',
-        if (widget.customer) ...{
-          'shop': 'Tên shop',
-          'email': 'Email',
-          'bank': 'Ngân hàng',
-          'holder': 'Chủ tài khoản',
-          'account': 'Số tài khoản',
-        },
+        if (widget.customer) ...{'shop': 'Tên shop', 'email': 'Email'},
         'note': 'Ghi chú (tùy chọn)',
       },
     };
@@ -171,7 +166,7 @@ class _RentalPlansState extends State<RentalPlans> {
                       labelText: f.value,
                       border: const OutlineInputBorder(),
                     ),
-                    keyboardType: ['account', 'phone'].contains(f.key)
+                    keyboardType: f.key == 'phone'
                         ? TextInputType.phone
                         : TextInputType.text,
                     validator: (v) {
@@ -267,6 +262,7 @@ class _RentalPlansState extends State<RentalPlans> {
                 children: [form(k, rename: true)],
               ),
           if (widget.history != null) widget.history!,
+          RefundProfilePreview(widget.api),
           if (pending == null && latest?['state'] == 'REJECTED') ...[
             Text('Yêu cầu thuê ${latest!['typeName']} chưa được duyệt'),
             if (valueOf(latest, 'reason', '').isNotEmpty)

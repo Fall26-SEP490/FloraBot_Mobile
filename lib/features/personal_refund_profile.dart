@@ -141,3 +141,53 @@ class _PersonalRefundProfile extends StatelessWidget {
     },
   );
 }
+
+class RefundProfilePreview extends StatefulWidget {
+  const RefundProfilePreview(this.api, {super.key});
+  final ApiClient api;
+  @override
+  State<RefundProfilePreview> createState() => _RefundProfilePreviewState();
+}
+
+class _RefundProfilePreviewState extends State<RefundProfilePreview> {
+  late Future<String> preview = load();
+
+  Future<String> load() async {
+    final profile = objectOf(await widget.api.get('/api/account/profile'));
+    final bank = profile['bank'] as Json?;
+    final name = bank?['bankName']?.toString().trim() ?? '';
+    final holder = bank?['accountHolder']?.toString().trim() ?? '';
+    final suffix = bank?['accountLast4']?.toString().trim() ?? '';
+    if (name.isEmpty || holder.isEmpty || suffix.length != 4) {
+      return 'Chưa có đủ thông tin ngân hàng.';
+    }
+    return '$name · •••• $suffix\n$holder';
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        'Tài khoản nhận hoàn phí',
+        style: Theme.of(context).textTheme.titleSmall,
+      ),
+      FutureBuilder<String>(
+        future: preview,
+        builder: (context, snapshot) => Text(
+          snapshot.hasError
+              ? 'Chưa tải được thông tin ngân hàng.'
+              : snapshot.data ?? 'Đang tải thông tin ngân hàng…',
+        ),
+      ),
+      const Text('Thông tin trong hồ sơ cá nhân được dùng khi duyệt hoàn phí.'),
+      TextButton(
+        onPressed: () async {
+          await openPersonalRefundProfile(context, widget.api);
+          if (mounted) setState(() => preview = load());
+        },
+        child: const Text('Mở hồ sơ cá nhân'),
+      ),
+    ],
+  );
+}
