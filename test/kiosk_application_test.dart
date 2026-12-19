@@ -159,6 +159,11 @@ void main() {
       await host(tester, api);
       await tester.tap(find.text('Tủ 6 ô · 6 ô'));
       await tester.pumpAndSettle();
+      expect(find.text('Cách chia ô'), findsNothing);
+      expect(
+        find.textContaining('Mặc định 3 ô bán tại chỗ · 3 ô đặt trước'),
+        findsOneWidget,
+      );
       final phone = find.widgetWithText(TextFormField, 'Số điện thoại');
       await tester.enterText(phone, '+84901234567');
       final mapButton = find.text('Chọn trên bản đồ');
@@ -185,6 +190,7 @@ void main() {
       expect(submitted?['lat'], 10.78);
       expect(submitted?['lng'], 106.69);
       expect(submitted?['region'], 'HCM');
+      expect(submitted?['walk'], 3);
     },
   );
 

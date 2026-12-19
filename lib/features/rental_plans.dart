@@ -121,6 +121,7 @@ class _RentalPlansState extends State<RentalPlans> {
     final body = <String, dynamic>{
       'action': rename ? 'rename' : 'request',
       'id': item['id'],
+      if (!rename) 'walk': slots ~/ 2,
     };
     String fieldValue(String key, String? input) {
       final value = input?.trim() ?? '';
@@ -190,19 +191,8 @@ class _RentalPlansState extends State<RentalPlans> {
                   ),
                 ),
             if (!rename)
-              DropdownButtonFormField<int>(
-                initialValue: slots ~/ 2,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Cách chia ô'),
-                items: [
-                  for (var i = 0; i <= slots; i++)
-                    DropdownMenuItem(
-                      value: i,
-                      child: Text('$i tại chỗ · ${slots - i} đặt trước'),
-                    ),
-                ],
-                onChanged: (_) {},
-                onSaved: (v) => body['walk'] = v,
+              Text(
+                'Mặc định ${slots ~/ 2} ô bán tại chỗ · ${slots - slots ~/ 2} ô đặt trước. Sau khi nhận tủ, chủ shop có thể tự đổi loại ô trống.',
               ),
             const SizedBox(height: 12),
             FilledButton(
