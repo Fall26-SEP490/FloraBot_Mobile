@@ -523,7 +523,9 @@ class _InsightsPageState extends State<InsightsPage> {
                 ),
                 status: Text(
                   product['forecastUnits'] == null
-                      ? 'Chưa đủ dữ liệu'
+                      ? (_serviceDown(product)
+                            ? 'Tạm ngưng dự báo'
+                            : 'Chưa đủ dữ liệu')
                       : 'Dự kiến bán trong tháng',
                   style: const TextStyle(
                     fontSize: 12,
@@ -541,6 +543,8 @@ class _InsightsPageState extends State<InsightsPage> {
                     color: forest,
                   ),
                 ),
+              if (_reference(product) case final String reference)
+                Text(reference),
               Text(
                 'Lịch sử · ${product['observedUnits'] ?? 0} bó đã bán · ${product['observedInvoiceCount'] ?? 0} hóa đơn',
                 style: const TextStyle(fontSize: 12, color: Color(0xFF617568)),
@@ -560,6 +564,39 @@ class _InsightsPageState extends State<InsightsPage> {
         ],
       ],
     );
+  }
+
+  bool _serviceDown(Json product) =>
+      product['modelStatus'] == 'SERVICE_UNAVAILABLE' ||
+      (product['explanation']?.toString().startsWith(
+            'Dịch vụ dự báo tạm thời không khả dụng',
+          ) ??
+          false);
+
+  String? _reference(Json product) {
+    if (product['forecastUnits'] != null) return null;
+    final units = <num>[];
+    final since = DateTime.tryParse(
+      product['availableSince']?.toString() ?? '',
+    );
+    for (final m in comparisonMonths) {
+      if (!m.covered ||
+          m.partial ||
+          m.failed ||
+          (since != null && since.isAfter(m.start))) {
+        continue;
+      }
+      final value = m.products?[product['productId']]?['totalUnits'];
+      if (value is num && value.isFinite && value >= 0) units.add(value);
+    }
+    if (units.isEmpty) {
+      return null;
+    }
+    final avg = units.reduce((a, b) => a + b) / units.length;
+    final label = units.length == 1
+        ? 'Đã bán cùng tháng'
+        : 'Trung bình cùng tháng';
+    return '$label · ${_quantity(avg)} bó (lịch sử bán hàng). Kiểm tra tồn kho và đơn đã nhận trước khi làm thêm.';
   }
 
   Widget forecastExplanation(Json product) {
@@ -596,8 +633,10 @@ class _InsightsPageState extends State<InsightsPage> {
             ),
           const SizedBox(height: 8),
           if (estimatedUnits == null)
-            const Text(
-              'Nếu mẫu có ít lịch sử bán, hãy chọn khoảng ngày dài hơn hoặc xem gợi ý bán theo dịp.',
+            Text(
+              _serviceDown(product)
+                  ? 'Tạm thời chưa kết nối được dịch vụ dự báo. Hãy thử lại sau.'
+                  : 'Nếu mẫu có ít lịch sử bán, hãy chọn khoảng ngày dài hơn hoặc xem gợi ý bán theo dịp.',
               style: detailStyle,
             )
           else ...[
