@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'lease_review.dart';
 
 import 'package:flutter/material.dart';
 import '../core/api.dart';
@@ -197,18 +198,30 @@ class _RentalPlansState extends State<RentalPlans> {
                       final state = Form.of(ctx);
                       if (!state.validate()) return;
                       state.save();
-                      if (await confirm(
-                            ctx,
-                            rename ? 'Lưu tên mới?' : 'Gửi hồ sơ thuê?',
-                            rename
-                                ? body['name'].toString()
-                                : '${item['name']} · ${money(item['fee'])}/năm. Bạn chỉ thanh toán khi quản lý duyệt.',
-                          ) &&
-                          mounted) {
-                        await send(body);
+                      if (rename) {
+                        if (await confirm(
+                              ctx,
+                              'Lưu tên mới?',
+                              body['name'].toString(),
+                            ) &&
+                            mounted) {
+                          await send(body);
+                        }
+                        return;
+                      }
+                      final accepted = await showLeaseReview(ctx, item, body);
+                      if (accepted == true && mounted) {
+                        await send({
+                          ...body,
+                          'contractAccepted': true,
+                          'contractVersion': leaseV1['version'],
+                          'fee': item['fee'],
+                          'slots': slots,
+                          'typeName': item['name'],
+                        });
                       }
                     },
-              child: Text(rename ? 'Lưu tên' : 'Gửi hồ sơ chờ duyệt'),
+              child: Text(rename ? 'Lưu tên' : 'Xem hợp đồng và nộp hồ sơ'),
             ),
           ],
         ),

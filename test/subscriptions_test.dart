@@ -69,6 +69,39 @@ void main() {
     );
   });
 
+  testWidgets('seller can review the original accepted lease', (tester) async {
+    final api = ApiClient(
+      Uri.parse('https://example.test'),
+      transport: MockClient((r) async {
+        if (r.url.path.endsWith('/kiosks')) return json([]);
+        if (r.url.path.endsWith('/kiosk-rentals')) {
+          return json({
+            'acceptances': [
+              {
+                'version': 'kiosk-lease-v1',
+                'name': 'Kiosk A',
+                'typeName': 'Standard',
+                'fee': 80000,
+                'walk': 2,
+                'slots': 5,
+                'address': 'Quận 7',
+                'phone': '0900000000',
+                'acceptedAt': '2026-12-20T00:00:00Z',
+              },
+            ],
+          });
+        }
+        return json({'subscriptions': []});
+      }),
+    );
+    await host(tester, api, SubscriptionsPage(api, seller));
+    await tester.tap(find.text('Lịch sử'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Xem hợp đồng'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Standard'), findsOneWidget);
+    expect(find.text('Đồng ý và nộp hồ sơ'), findsNothing);
+  });
   testWidgets(
     'refund history merges by application and keeps payout details private to that row',
     (tester) async {

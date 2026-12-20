@@ -8,6 +8,7 @@ import 'payment_qr.dart';
 import '../ui/inventory_widgets.dart';
 import 'inventory.dart' show openPage;
 import 'kiosk_application.dart';
+import 'lease_review.dart';
 import 'rental_plans.dart' show rentalBoardPath;
 
 const rentalLabels = {
@@ -134,6 +135,7 @@ class _RefundHistoryState extends State<_RefundHistory> {
       if (id.isNotEmpty) refunds.putIfAbsent(id, () => {...r, 'id': id});
     }
     return {
+      'acceptances': sources.last['acceptances'] ?? [],
       'rows': newestFirst(refunds.values.toList(), fallback: 'submittedAt'),
       'incomplete': incomplete,
     };
@@ -150,6 +152,26 @@ class _RefundHistoryState extends State<_RefundHistory> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          for (final record in itemsOf(snapshot.data?['acceptances'] ?? []))
+            Card(
+              child: ListTile(
+                title: Text(
+                  valueOf(record, 'name', valueOf(record, 'typeName', 'Kiosk')),
+                ),
+                subtitle: Text('Đã xác nhận ${dateText(record['acceptedAt'])}'),
+                trailing: record['version'] == leaseV1['version']
+                    ? TextButton(
+                        onPressed: () => showLeaseReview(
+                          context,
+                          record,
+                          record,
+                          history: true,
+                        ),
+                        child: const Text('Xem hợp đồng'),
+                      )
+                    : const Text('Phiên bản cũ'),
+              ),
+            ),
           if (snapshot.hasError || snapshot.data?['incomplete'] == true)
             TextButton(
               onPressed: () => setState(() => result = load()),
