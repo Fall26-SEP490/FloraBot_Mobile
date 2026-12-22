@@ -57,8 +57,17 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
     for (final key in ['shopName', 'phone', 'contactEmail'])
       key: TextEditingController(),
   };
-  bool get showPrevious =>
-      application != null && (customer || application?['status'] != 'REFUNDED');
+  bool get showPrevious {
+    final app = application;
+    if (app == null) return false;
+    if (customer) return true;
+    final cancelledUnpaid =
+        app['status'] == 'CANCELLED' &&
+        (app['paymentStatus'] == 'CANCELLED' ||
+            (app['paymentId'] == null && app['paymentStatus'] == null));
+    return app['status'] != 'REFUNDED' && !cancelledUnpaid;
+  }
+
   bool get customer => widget.session.role == AppRole.customer;
   final form = GlobalKey<FormState>();
   Json? application, shop, paymentBooking;

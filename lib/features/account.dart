@@ -13,6 +13,26 @@ import 'kiosk_application.dart';
 import 'personal_refund_profile.dart';
 import 'receipt.dart';
 
+Future<void> saveShopChanges(
+  ApiClient api,
+  Json shop,
+  Map<String, String> form,
+) async {
+  final changes = <String, String>{
+    for (final entry in form.entries)
+      if (entry.value.trim() != (shop[entry.key] ?? '').toString().trim())
+        entry.key: entry.value.trim(),
+  };
+  if (changes.isEmpty) return;
+  if (changes['contactEmail'] == '') {
+    throw const ApiError(
+      400,
+      'Hãy nhập email liên hệ đã xác minh hoặc giữ nguyên email cũ.',
+    );
+  }
+  await api.request('PATCH', '/api/me/shop', body: changes);
+}
+
 const _profileGenders = {
   'MALE': 'Nam',
   'FEMALE': 'Nữ',
@@ -286,7 +306,7 @@ class AccountPage extends StatelessWidget {
                                   ],
                                 );
                                 if (form == null) return;
-                                await api.put('/api/me/shop', form);
+                                await saveShopChanges(api, shop, form);
                                 if (context.mounted) {
                                   message(context, 'Đã lưu thông tin shop.');
                                 }
@@ -604,7 +624,7 @@ class ShopProfilePage extends StatelessWidget {
                         required: false,
                       ),
                     ]);
-                    if (form != null) await api.put('/api/me/shop', form);
+                    if (form != null) await saveShopChanges(api, row, form);
                   }),
             child: const Text('Sửa hồ sơ shop'),
           ),

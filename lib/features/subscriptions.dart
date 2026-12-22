@@ -98,6 +98,21 @@ Widget _periodFacts(Json row) => Column(
   ],
 );
 
+String _rentalPackageLabel(Json row) {
+  final name = valueOf(row, 'packageName', 'Kiosk').trim();
+  final offer = RegExp(
+    r'^Kiosk offer (.+) [0-9a-f-]{36}$',
+    caseSensitive: false,
+  ).firstMatch(name);
+  if (offer != null) return 'Thuê kiosk ${offer[1]}';
+  return RegExp(
+        r'^Kiosk pricing [0-9a-f-]{36}$',
+        caseSensitive: false,
+      ).hasMatch(name)
+      ? 'Giá thuê theo kiosk'
+      : name;
+}
+
 class _RefundHistory extends StatefulWidget {
   const _RefundHistory(this.api, {super.key});
   final ApiClient api;
@@ -424,11 +439,7 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
                     valueOf(
                       row,
                       'kioskName',
-                      valueOf(
-                        row,
-                        'kioskCode',
-                        valueOf(row, 'packageName', 'Kiosk'),
-                      ),
+                      valueOf(row, 'kioskCode', _rentalPackageLabel(row)),
                     ),
                     style: const TextStyle(
                       fontWeight: FontWeight.w700,
