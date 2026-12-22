@@ -63,7 +63,11 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
     if (customer) return true;
     final cancelledUnpaid =
         app['status'] == 'CANCELLED' &&
-        (app['paymentStatus'] == 'CANCELLED' ||
+        (const [
+              'CANCELLED',
+              'FAILED',
+              'EXPIRED',
+            ].contains(app['paymentStatus']) ||
             (app['paymentId'] == null && app['paymentStatus'] == null));
     return app['status'] != 'REFUNDED' && !cancelledUnpaid;
   }

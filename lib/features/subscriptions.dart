@@ -270,13 +270,7 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
       final rows = itemsOf(objectOf(data)['periods']);
       final kiosks = newestFirst(itemsOf(objectOf(data)['kiosks']));
       final history = rows
-          .where(
-            (r) => ![
-              'ACTIVE',
-              'PAST_DUE',
-              'PENDING_PAYMENT',
-            ].contains(r['status']),
-          )
+          .where((r) => const ['EXPIRED', 'TERMINATED'].contains(r['status']))
           .toList();
       Future<void> detail(Json kiosk) async {
         await openPage(
