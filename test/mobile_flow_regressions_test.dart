@@ -196,6 +196,9 @@ void main() {
                   'orderCode': 'ORD-01',
                   'productName': 'Bó hồng đỏ',
                   'pickupAt': '2026-12-08T08:00:00Z',
+                  'accessories': [
+                    {'name': 'Nơ lụa', 'quantity': 2},
+                  ],
                 },
               ],
               'slots': [
@@ -222,8 +225,18 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Nạp hoa cho đơn đặt trước'), findsOneWidget);
-    expect(find.text('ORD-01 · Bó hồng đỏ'), findsOneWidget);
-    expect(find.textContaining('Ô PREORDER: P02'), findsOneWidget);
+    expect(
+      find.textContaining('Nạp đúng đơn và ô chủ shop đã giao'),
+      findsNothing,
+    );
+    final bouquetName = find.text('Bó hồng đỏ');
+    expect(tester.widget<Text>(bouquetName).style?.fontWeight, FontWeight.w700);
+    expect(
+      find.textContaining(
+        'Phụ kiện kèm theo: Nơ lụa ×2\nMã đơn: ORD-01\nÔ đặt trước: P02',
+      ),
+      findsOneWidget,
+    );
     expect(find.text('Nạp hoa bán tại tủ'), findsNothing);
     expect(find.byType(DropdownButtonFormField<String>), findsNothing);
     expect(find.text('Xác nhận đã nạp vào ô P02'), findsNothing);

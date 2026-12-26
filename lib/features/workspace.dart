@@ -328,7 +328,7 @@ class OverviewPage extends StatelessWidget {
             WorkspaceHero(
               title: session.role == AppRole.technician
                   ? 'Công việc hôm nay'
-                  : 'Vận hành cửa hàng',
+                  : 'Nhân viên cửa hàng',
               subtitle: 'Xin chào, ${session.name}',
               image: session.role == AppRole.staff
                   ? BrandImages.stock

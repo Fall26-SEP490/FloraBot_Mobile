@@ -568,10 +568,6 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                     'Nạp hoa cho đơn đặt trước',
                     style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
                   ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Nạp đúng đơn và ô chủ shop đã giao. Mở cửa rồi xác nhận sau khi đặt hoa vào.',
-                  ),
                   const SizedBox(height: 12),
                   ...() {
                     final validSlots = itemsOf(
@@ -605,9 +601,6 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                         (assignedOrder['accessories'] as List? ?? [])
                             .map(objectOf)
                             .toList();
-                    final accessoryText = accessories.isEmpty
-                        ? ''
-                        : '\nPhụ kiện kèm theo: ${accessories.map((a) => '${valueOf(a, 'name')} x${a['quantity'] ?? 1}').join(', ')}';
                     final session = loadingAccess[requestId];
                     final canConfirm =
                         session != null &&
@@ -615,10 +608,14 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                         session.expiresAt.isAfter(DateTime.now());
                     return [
                       RecordCard(
-                        title:
-                            '${valueOf(assignedOrder, 'orderCode')} · ${valueOf(assignedOrder, 'productName')}',
-                        subtitle:
-                            'Ô PREORDER: $slotCode\nLịch nhận: ${dateText(assignedOrder['pickupAt'])}$accessoryText',
+                        title: valueOf(assignedOrder, 'productName', 'Bó hoa'),
+                        subtitle: [
+                          if (accessories.isNotEmpty)
+                            'Phụ kiện kèm theo: ${accessories.map((item) => '${valueOf(item, 'name')} ×${item['quantity'] ?? 1}').join(', ')}',
+                          'Mã đơn: ${valueOf(assignedOrder, 'orderCode')}',
+                          'Ô đặt trước: $slotCode',
+                          'Lịch nhận: ${dateText(assignedOrder['pickupAt'])}',
+                        ].join('\n'),
                       ),
                       if (!active)
                         const InfoBox(

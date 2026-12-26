@@ -243,6 +243,7 @@ void main() {
       expect(bodies[0]['id'], bodies[1]['id']);
       expect(bodies.last['slotId'], 'slot');
       expect(bodies.last['assigneeId'], 'staff');
+      expect(find.text('Hủy đơn'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },
@@ -274,14 +275,29 @@ void main() {
       addTearDown(api.dispose);
       await render(tester, OrderDetail(api, session(true), row));
       expect(find.text('Hủy đơn'), findsNothing);
-      await tapModal(tester, find.text('Từ chối yêu cầu'));
+      await tapModal(tester, find.text('Báo giá'));
+      final sendQuote = find.widgetWithText(FilledButton, 'Gửi báo giá');
+      final rejectOrder = find.widgetWithText(
+        OutlinedButton,
+        'Từ chối nhận đơn',
+      );
+      expect(find.byType(Checkbox), findsNothing);
+      await tester.ensureVisible(rejectOrder);
+      await tester.pump();
+      expect(
+        tester.getCenter(sendQuote).dy,
+        closeTo(tester.getCenter(rejectOrder).dy, 1),
+      );
+      await tapModal(tester, rejectOrder);
       await tester.enterText(
-        find.byType(TextFormField),
+        find.descendant(
+          of: find.byType(Dialog),
+          matching: find.byType(TextFormField),
+        ),
         'Chưa đáp ứng yêu cầu hoa',
       );
-      await tapModal(tester, find.text('Xác nhận'));
       expect(posted, isNull);
-      await tester.tap(find.text('Xác nhận'));
+      await tester.tap(find.text('Xác nhận từ chối'));
       await tester.pumpAndSettle();
       expect(posted?['reject'], true);
       expect(posted?['price'], 0);
@@ -418,6 +434,14 @@ void main() {
     );
     expect(preorderCanCancel(row, false), isFalse);
     expect(preorderCanCancel(row, true), isTrue);
+    expect(
+      preorderCanCancel({...row, 'orderStatus': 'AWAITING_PAYMENT'}, true),
+      isTrue,
+    );
+    expect(
+      preorderCanCancel({...row, 'state': 'QUOTED', 'orderStatus': null}, true),
+      isTrue,
+    );
     expect(preorderCanCancel(sample(), true), isFalse);
     expect(
       preorderCanCancel({...row, 'orderStatus': 'DISPENSING'}, true),
@@ -580,10 +604,17 @@ void main() {
     await tapModal(tester, find.text('Báo giá'));
     expect(paths.any((p) => p.endsWith('/accessories?scope=ALL')), isTrue);
     await tester.enterText(find.byType(TextFormField).first, '20000');
-    await tapModal(tester, find.text('Xem lại báo giá'));
-    expect(find.textContaining('Tổng 21.000 đ'), findsOneWidget);
+    await tester.pump();
+    expect(find.textContaining('Tổng báo giá: 21.000 đ'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(PreorderQuoteEditor),
+        matching: find.text('${row['productName']}'),
+      ),
+      findsOneWidget,
+    );
     expect(posted, isNull);
-    await tester.tap(find.text('Xác nhận'));
+    await tapModal(tester, find.text('Gửi báo giá'));
     await tester.pumpAndSettle();
     expect(posted?['price'], 20000);
     expect(posted?['accessories'], [
@@ -643,20 +674,18 @@ void main() {
       expect(find.text('Chờ shop báo giá'), findsOneWidget);
       await tapModal(tester, find.text('Báo giá'));
       await tester.enterText(find.byType(TextFormField).first, '25000');
-      await tapModal(tester, find.text('Xem lại báo giá'));
-      await tapModal(tester, find.text('Xác nhận'));
+      await tapModal(tester, find.text('Gửi báo giá'));
       expect(find.text('Báo giá chưa được lưu.'), findsOneWidget);
       expect(find.text('25000'), findsOneWidget);
-      await tapModal(tester, find.text('Xem lại báo giá'));
-      await tapModal(tester, find.text('Xác nhận'));
+      await tapModal(tester, find.text('Gửi báo giá'));
       await tester.pumpAndSettle();
       expect(find.text('Đã có báo giá'), findsOneWidget);
       expect(find.text('Chờ khách xác nhận'), findsOneWidget);
       expect(find.text('Chờ shop báo giá'), findsNothing);
       expect(find.text('Báo giá'), findsNothing);
       expect(find.text('Chỉnh sửa báo giá'), findsNothing);
-      expect(find.text('Từ chối yêu cầu'), findsNothing);
-      expect(find.text('Hủy đơn'), findsNothing);
+      expect(find.text('Từ chối nhận đơn'), findsNothing);
+      expect(find.text('Hủy đơn'), findsOneWidget);
       expect(find.text('Nhắn khách'), findsOneWidget);
       expect(writes, 2);
       await tester.pumpWidget(const SizedBox());
@@ -895,40 +924,59 @@ void main() {
     );
   }
 
-  testWidgets('paid cancellation explains who processes the refund', (
-    tester,
-  ) async {
-    final row = {...sample(), 'orderStatus': 'PAID'};
-    Json? body;
-    final api = ApiClient(
-      Uri.parse('https://example.test'),
-      transport: MockClient((r) async {
-        if (r.method == 'POST') {
-          body = objectOf(jsonDecode(r.body));
-          return json({});
-        }
-        return json({
-          'items': [row],
-          'hasMore': false,
-        });
-      }),
-    );
-    addTearDown(api.dispose);
-    await render(tester, OrderDetail(api, session(true), row));
-    await tapModal(tester, find.text('Hủy đơn'));
-    await tester.enterText(
-      find.byType(TextFormField),
-      'Không thể chuẩn bị hoa',
-    );
-    await tapModal(tester, find.text('Xem lại yêu cầu hủy'));
-    expect(find.textContaining('Quản lý vận hành'), findsOneWidget);
-    expect(find.textContaining('Tiền chưa được hoàn ngay'), findsOneWidget);
-    expect(body, isNull);
-    await tester.tap(find.text('Xác nhận'));
-    await tester.pumpAndSettle();
-    expect(body, {'reason': 'Không thể chuẩn bị hoa'});
-    await tester.pumpWidget(const SizedBox());
-  });
+  testWidgets(
+    'seller sees the ordered bouquet and confirms a paid preorder cancellation',
+    (tester) async {
+      final row = {...sample(), 'orderStatus': 'PAID', 'ready': false};
+      Json? cancellation;
+      final api = ApiClient(
+        Uri.parse('https://example.test'),
+        transport: MockClient((r) async {
+          if (r.method == 'POST') {
+            expect(r.url.path, '/api/sellers/shop/preorders/request/cancel');
+            cancellation = objectOf(jsonDecode(r.body));
+            row.addAll({
+              'state': 'CANCELLED',
+              'orderStatus': 'DISPENSE_FAILED',
+            });
+            return json({'result': null});
+          }
+          if (r.url.path.endsWith('/kiosks')) {
+            return json([
+              {'id': 'kiosk', 'status': 'ONLINE'},
+            ]);
+          }
+          return json({
+            'items': [row],
+            'hasMore': false,
+          });
+        }),
+      );
+      addTearDown(api.dispose);
+      await render(tester, OrderDetail(api, session(true), row));
+      expect(find.text('Tự nạp hoa'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(PreorderPackingList),
+          matching: find.text('${row['productName']}'),
+        ),
+        findsOneWidget,
+      );
+      await tapModal(tester, find.text('Hủy đơn'));
+      await tester.enterText(
+        find.byType(TextFormField),
+        'Shop không thể chuẩn bị hoa',
+      );
+      await tapModal(tester, find.text('Xem lại yêu cầu hủy'));
+      expect(find.textContaining('sẽ tạo yêu cầu hoàn tiền'), findsOneWidget);
+      expect(cancellation, isNull);
+      await tapModal(tester, find.text('Xác nhận'));
+      await tester.pumpAndSettle();
+      expect(cancellation, {'reason': 'Shop không thể chuẩn bị hoa'});
+      expect(find.text('Hủy đơn'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets(
     'customer orders page uses customer wording, status chips, accent-free search, and detail chat at 360',

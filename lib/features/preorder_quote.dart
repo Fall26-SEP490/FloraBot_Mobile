@@ -141,29 +141,47 @@ class _PreorderQuoteEditorState extends State<PreorderQuoteEditor> {
               },
         ],
     };
+    await send(body);
+  }
+
+  Future<void> rejectOrder() async {
+    final reason = await askForm(
+      context,
+      'Từ chối nhận đơn',
+      [const InputSpec('note', 'Lý do từ chối', minLength: 5, lines: 3)],
+      submitLabel: 'Xác nhận từ chối',
+      centered: true,
+    );
+    if (reason == null || !mounted) return;
+    final rejectionNote = reason['note']!;
+    if (rejectionNote.length > 1000) {
+      setState(() => error = 'Lý do tối đa 1.000 ký tự.');
+      return;
+    }
+    await send({
+      'price': 0,
+      'pickupAt': widget.order['pickupAt'],
+      'note': rejectionNote,
+      'reject': true,
+    });
+  }
+
+  Future<void> send(Json body) async {
+    if (submitting || submissionUncertain) return;
+    final reject = body['reject'] == true;
     setState(() {
       submitting = true;
       error = null;
     });
     try {
-      if (!await confirm(
-        context,
-        'Gửi báo giá?',
-        'Tổng ${money(total)}\nLịch nhận: ${preorderTimeText(pickupAt.toIso8601String())}\n$quoteNote',
-      )) {
-        return;
-      }
-      if (!mounted) return;
-      final newError = quotePickupError(pickupAt, now: widget.now());
-      if (newError != null) throw ApiError(400, newError);
       await widget.onSubmit(body);
-      if (mounted) Navigator.pop(context, true);
+      if (mounted) Navigator.pop(context, reject ? 'REJECTED' : 'QUOTED');
     } on ApiError catch (cause) {
       if (!mounted) return;
       setState(() {
         submissionUncertain = cause.ambiguous || cause.status >= 500;
         error = submissionUncertain
-            ? 'Chưa xác nhận được kết quả gửi báo giá. Đóng form để tải lại đơn trước khi gửi lại.'
+            ? 'Chưa xác nhận được kết quả. Đóng form để tải lại đơn trước khi gửi lại.'
             : cause.message;
       });
     } finally {
@@ -207,6 +225,10 @@ class _PreorderQuoteEditorState extends State<PreorderQuoteEditor> {
                     icon: const Icon(Icons.close),
                   ),
                 ],
+              ),
+              Text(
+                valueOf(widget.order, 'productName', 'Bó hoa'),
+                style: Theme.of(context).textTheme.titleSmall,
               ),
               const SizedBox(height: 12),
               TextFormField(
@@ -393,13 +415,47 @@ class _PreorderQuoteEditorState extends State<PreorderQuoteEditor> {
                   ),
                 ),
               const SizedBox(height: 16),
-              FilledButton(
-                onPressed: invalidStock || submitting || submissionUncertain
-                    ? null
-                    : submit,
-                child: Text(
-                  submitting ? 'Đang gửi báo giá…' : 'Xem lại báo giá',
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 12,
+                        ),
+                      ),
+                      onPressed:
+                          invalidStock || submitting || submissionUncertain
+                          ? null
+                          : submit,
+                      child: Text(
+                        submitting ? 'Đang gửi…' : 'Gửi báo giá',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFFB42318),
+                        side: const BorderSide(color: Color(0xFFFECDCA)),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 12,
+                        ),
+                      ),
+                      onPressed: submitting || submissionUncertain
+                          ? null
+                          : rejectOrder,
+                      child: const Text(
+                        'Từ chối nhận đơn',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

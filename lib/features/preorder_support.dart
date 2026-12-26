@@ -41,7 +41,7 @@ bool preorderClosed(Json row) =>
 bool preorderCanCancel(Json row, bool seller) =>
     !preorderIsStorePickup(row) &&
     (row['orderStatus'] == null
-        ? row['state'] == 'REQUESTED' || (!seller && row['state'] == 'QUOTED')
+        ? row['state'] == 'REQUESTED' || row['state'] == 'QUOTED'
         : row['orderStatus'] == 'AWAITING_PAYMENT' ||
               (seller && row['orderStatus'] == 'PAID'));
 bool preorderQuoteExpired(Json row, [DateTime? now]) {
@@ -552,7 +552,11 @@ class PreorderPackingList extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (breakdown) _Amount('Bó hoa', money(order['quotedFlowerPrice'])),
+        if (breakdown)
+          _Amount(
+            valueOf(order, 'productName', 'Bó hoa'),
+            money(order['quotedFlowerPrice']),
+          ),
         for (final item in breakdown ? quoted : requested)
           _Amount(
             '${valueOf(item, 'name')} × ${item['quantity']}',

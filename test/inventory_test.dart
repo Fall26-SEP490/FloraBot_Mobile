@@ -42,6 +42,7 @@ void main() {
     ValueChanged<Json>? onCommand,
     List<Json> people = const [],
     ValueChanged<Json>? onTask,
+    ValueChanged<Json>? onCancelTask,
   }) => ApiClient(
     Uri.parse('https://example.test'),
     transport: MockClient((r) async {
@@ -58,6 +59,11 @@ void main() {
       if (r.url.path.endsWith('/staff')) body = people;
       if (r.url.path.endsWith('/inventory-tasks') && r.method == 'POST') {
         onTask?.call(objectOf(jsonDecode(r.body)));
+      }
+      if (r.url.path.startsWith('/api/sellers/shop/staff-tasks/') &&
+          r.url.path.endsWith('/transition') &&
+          r.method == 'POST') {
+        onCancelTask?.call(objectOf(jsonDecode(r.body)));
       }
       if (r.url.path.endsWith('/products')) {
         body = [
@@ -352,11 +358,11 @@ void main() {
     expect(find.text('Chưa có nhân viên đang hoạt động.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
-  testWidgets('staff tab immediately displays assignment form and submits', (
+  testWidgets('assigned slot blocks other work until the seller cancels', (
     tester,
   ) async {
-    Json? task;
-    final stocked = {
+    Json? task, cancellation;
+    final stocked = <String, dynamic>{
       ...slot,
       'status': 'STOCKED',
       'bouquetId': 'bouquet',
@@ -367,7 +373,20 @@ void main() {
       people: [
         {'id': 'staff', 'name': 'Nhân viên An'},
       ],
-      onTask: (value) => task = value,
+      onTask: (value) {
+        task = value;
+        stocked['inventoryTask'] = {
+          'id': value['id'],
+          'action': 'REMOVE',
+          'status': 'ASSIGNED',
+          'version': 1,
+          'canCancel': true,
+        };
+      },
+      onCancelTask: (value) {
+        cancellation = value;
+        stocked.remove('inventoryTask');
+      },
     );
     addTearDown(api.dispose);
     await render(tester, SlotDetail(api, seller, kiosk, stocked));
@@ -393,6 +412,24 @@ void main() {
     expect(task?['slotId'], 'slot');
     expect(task?['expectedBouquetId'], 'bouquet');
     expect(task?['instructions'], 'Thu hồi hoa cũ tại ô S01');
+    expect(find.text('Tự thực hiện'), findsNothing);
+    expect(submit, findsNothing);
+
+    final cancel = find.widgetWithText(OutlinedButton, 'Hủy công việc');
+    await tester.ensureVisible(cancel);
+    await tester.tap(cancel);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), 'Shop đổi kế hoạch.');
+    await tester.tap(find.text('Xác nhận hủy công việc'));
+    await tester.pumpAndSettle();
+
+    expect(cancellation, {
+      'version': 1,
+      'status': 'CANCELLED',
+      'report': 'Shop đổi kế hoạch.',
+    });
+    expect(find.text('Tự thực hiện'), findsOneWidget);
+    expect(cancel, findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
@@ -458,7 +495,8 @@ void main() {
         final api = client(overrideSlot: stocked);
         addTearDown(api.dispose);
         await render(tester, SlotDetail(api, seller, kiosk, stocked));
-        expect(find.text('Không giới hạn'), findsOneWidget);
+        expect(find.text('Hạn bán'), findsNothing);
+        expect(find.text('Không giới hạn'), findsNothing);
         expect(find.textContaining('9999'), findsNothing);
         expect(find.text('Hoa hồng'), findsOneWidget);
         expect(find.text(bouquetCode), findsNothing);

@@ -1138,27 +1138,11 @@ class _OrderDetailState extends State<OrderDetail> {
                 ],
               ],
             ),
-          if (awaitingQuote) ...[
+          if (awaitingQuote)
             FilledButton(
               onPressed: state.busy ? null : () => quote(state, order),
               child: const Text('Báo giá'),
             ),
-            const SizedBox(height: 8),
-            OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: const Color(0xFFB42318),
-                backgroundColor: const Color(0xFFFFF4F3),
-                side: const BorderSide(color: Color(0xFFFECDCA)),
-              ),
-              onPressed: state.busy
-                  ? null
-                  : () => quote(state, order, reject: true),
-              child: const Text(
-                'Từ chối yêu cầu',
-                style: TextStyle(color: Color(0xFFB42318)),
-              ),
-            ),
-          ],
           if (needsLoad && canConfirmLoad) ...[
             InfoBox(
               'Đặt hoa và phụ kiện vào ô $loadingSlotCode, đóng cửa rồi xác nhận.',
@@ -1421,129 +1405,113 @@ class _OrderDetailState extends State<OrderDetail> {
     },
   );
 
-  Future<void> cancel(
-    ResourceViewState state,
-    Json order,
-  ) => state.run(() async {
-    final form = await askForm(context, 'Hủy đơn đặt trước', [
-      const InputSpec('reason', 'Lý do hủy', minLength: 5, lines: 3),
-    ], submitLabel: 'Xem lại yêu cầu hủy');
-    if (form == null || !mounted) return;
-    if (form['reason']!.trim().length > 1000) {
-      throw const ApiError(400, 'Lý do hủy tối đa 1.000 ký tự.');
-    }
-    if (!await confirm(
-      context,
-      'Xác nhận hủy đơn?',
-      '${form['reason']}\n${order['orderStatus'] == 'PAID' ? 'Quản lý vận hành sẽ xử lý yêu cầu hoàn tiền sau khi hủy. Tiền chưa được hoàn ngay.' : 'Yêu cầu hủy sẽ được gửi cho hệ thống xử lý.'}',
-    )) {
-      return;
-    }
-    await widget.api.post('$base/$id/cancel', {
-      'reason': form['reason']!.trim(),
-    });
-  });
-  Future<void> quote(
-    ResourceViewState state,
-    Json order, {
-    bool reject = false,
-  }) async {
-    var sent = false;
-    await state.run(() async {
-      if (reject) {
-        final form = await askForm(context, 'Từ chối yêu cầu', [
-          const InputSpec('note', 'Lý do từ chối', minLength: 5, lines: 3),
-        ]);
+  Future<void> cancel(ResourceViewState state, Json order) =>
+      state.run(() async {
+        final form = await askForm(context, 'Hủy đơn đặt trước', [
+          const InputSpec('reason', 'Lý do hủy', minLength: 5, lines: 3),
+        ], submitLabel: 'Xem lại yêu cầu hủy');
         if (form == null || !mounted) return;
-        if (form['note']!.trim().length > 1000) {
-          throw const ApiError(400, 'Lý do tối đa 1.000 ký tự.');
+        final reason = form['reason']!.trim();
+        if (reason.length > 1000) {
+          throw const ApiError(400, 'Lý do hủy tối đa 1.000 ký tự.');
         }
-        if (!await confirm(context, 'Từ chối đơn này?', form['note']!)) return;
-        await widget.api.post('$base/$id/quote', {
-          'price': 0,
-          'pickupAt': order['pickupAt'],
-          'note': form['note']!.trim(),
-          'reject': true,
-        });
-        return;
-      }
+        final notice = order['orderStatus'] == 'PAID'
+            ? 'Hủy đơn đã thanh toán sẽ tạo yêu cầu hoàn tiền để Admin xử lý.'
+            : 'Yêu cầu hủy sẽ được gửi cho hệ thống xử lý.';
+        if (!await confirm(context, 'Xác nhận hủy đơn?', '$reason\n$notice')) {
+          return;
+        }
+        await widget.api.post('$base/$id/cancel', {'reason': reason});
+      });
+  Future<void> quote(ResourceViewState state, Json order) async {
+    String? submittedState;
+    await state.run(() async {
       final requested = itemsOf(order['requestedAccessories'] ?? []);
-      final catalog = requested.isEmpty
-          ? <Json>[]
-          : itemsOf(
-              await widget.api.get(
-                '/api/sellers/${widget.session.sellerId}/accessories?scope=ALL',
-              ),
-            );
+      var catalog = <Json>[];
+      if (requested.isNotEmpty) {
+        try {
+          catalog = itemsOf(
+            await widget.api.get(
+              '/api/sellers/${widget.session.sellerId}/accessories?scope=ALL',
+            ),
+          );
+        } on ApiError {
+          // Unverified accessories cannot be included in the quote.
+        }
+      }
       dynamic initialPrice = order['quotedFlowerPrice'] ?? order['quotedPrice'];
       if (initialPrice == null) {
-        final products = itemsOf(await widget.api.get('/api/me/products'));
-        initialPrice = products
-            .where((p) => p['id'] == order['productId'])
-            .firstOrNull?['price'];
+        try {
+          final products = itemsOf(await widget.api.get('/api/me/products'));
+          initialPrice = products
+              .where((p) => p['id'] == order['productId'])
+              .firstOrNull?['price'];
+        } on ApiError {
+          // The shop can enter the price or decline the order.
+        }
       }
       if (!mounted) return;
-      sent =
-          await showModalBottomSheet<bool>(
-            context: context,
-            isScrollControlled: true,
-            useSafeArea: true,
-            isDismissible: false,
-            enableDrag: false,
-            backgroundColor: paper,
-            builder: (_) => PreorderQuoteEditor(
-              order: order,
-              catalog: catalog,
-              initialPrice: initialPrice,
-              chooseTime: (initial) => choosePickup(
-                context,
-                initial: initial,
-                now: () => widget.api.serverNow,
+      submittedState = await showModalBottomSheet<String>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        isDismissible: false,
+        enableDrag: false,
+        backgroundColor: paper,
+        builder: (_) => PreorderQuoteEditor(
+          order: order,
+          catalog: catalog,
+          initialPrice: initialPrice,
+          chooseTime: (initial) => choosePickup(
+            context,
+            initial: initial,
+            now: () => widget.api.serverNow,
+          ),
+          now: () => widget.api.serverNow,
+          onSubmit: (body) async {
+            if (preorderRequestElapsed(order, widget.api.serverNow)) {
+              throw const ApiError(
+                409,
+                'Lịch nhận đã qua. Liên hệ khách để thống nhất lịch mới.',
+              );
+            }
+            await widget.api.post('$base/$id/quote', body);
+          },
+          onChat: (editorContext) async {
+            final chat = objectOf(await widget.api.post('$base/$id/chat/open'));
+            if (!editorContext.mounted) return;
+            await Navigator.push(
+              editorContext,
+              MaterialPageRoute<void>(
+                builder: (_) => ChatThread(
+                  widget.api,
+                  valueOf(chat, 'id'),
+                  false,
+                  valueOf(chat, 'otherPartyName', 'Khách hàng'),
+                ),
               ),
-              now: () => widget.api.serverNow,
-              onSubmit: (body) async {
-                if (preorderRequestElapsed(order, widget.api.serverNow)) {
-                  throw const ApiError(
-                    409,
-                    'Lịch nhận đã qua. Liên hệ khách để thống nhất lịch mới.',
-                  );
-                }
-                await widget.api.post('$base/$id/quote', body);
-              },
-              onChat: (editorContext) async {
-                final chat = objectOf(
-                  await widget.api.post('$base/$id/chat/open'),
-                );
-                if (!editorContext.mounted) return;
-                await Navigator.push(
-                  editorContext,
-                  MaterialPageRoute<void>(
-                    builder: (_) => ChatThread(
-                      widget.api,
-                      valueOf(chat, 'id'),
-                      false,
-                      valueOf(chat, 'otherPartyName', 'Khách hàng'),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ) ??
-          false;
+            );
+          },
+        ),
+      );
     });
-    if (!sent || !mounted) return;
+    if (submittedState == null || !mounted) return;
     final latest = latestOrder;
     final confirmed =
         latest != null &&
         ((latest['quoteVersion'] as num? ?? 0) >
                 (order['quoteVersion'] as num? ?? 0) ||
             (order['state'] == 'REQUESTED' &&
-                const {'QUOTED', 'ORDERED'}.contains(latest['state'])));
+                (latest['state'] == submittedState ||
+                    (submittedState == 'QUOTED' &&
+                        latest['state'] == 'ORDERED'))));
     message(
       context,
       confirmed
-          ? 'Đã gửi báo giá.'
-          : 'Đã gửi yêu cầu. Đang kiểm tra lại trạng thái báo giá.',
+          ? (submittedState == 'REJECTED'
+                ? 'Đã từ chối nhận đơn.'
+                : 'Đã gửi báo giá.')
+          : 'Đã gửi yêu cầu. Đang kiểm tra lại trạng thái đơn.',
     );
   }
 

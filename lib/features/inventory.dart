@@ -67,6 +67,7 @@ class _SlotDetailState extends State<SlotDetail> {
   Timer? poll;
   Timer? repairTimer;
   bool activeSession = false;
+  bool hasInventoryTask = false;
   bool selfService = true;
   bool deviceFaultReported = false;
   bool repairApproveBlocked = false;
@@ -81,7 +82,7 @@ class _SlotDetailState extends State<SlotDetail> {
     poll = Timer.periodic(const Duration(seconds: 3), (_) {
       final state = resourceKey.currentState;
       if (mounted &&
-          activeSession &&
+          (activeSession || hasInventoryTask) &&
           state != null &&
           !state.busy &&
           WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
@@ -150,8 +151,10 @@ class _SlotDetailState extends State<SlotDetail> {
       (s) => s['id'] == slotId,
       orElse: () => throw const ApiError(404, 'Ô không còn trong kiosk này.'),
     );
+    hasInventoryTask = slot['inventoryTask'] != null;
     Json? current;
-    if (slot['sensorEnabled'] == true &&
+    if (!hasInventoryTask &&
+        slot['sensorEnabled'] == true &&
         (slot['zone'] == 'WALK_IN' || widget.preorderRetrieval)) {
       try {
         final active = await widget.api.get('$base/active');
@@ -204,6 +207,9 @@ class _SlotDetailState extends State<SlotDetail> {
     final kiosk = kiosks.where((row) => '${row['id']}' == kioskId).firstOrNull;
     if (kiosk?['status'] != 'ONLINE') {
       throw const ApiError(409, 'Kiosk chưa trực tuyến. Chờ kết nối để mở ô.');
+    }
+    if (slot['inventoryTask'] != null) {
+      throw const ApiError(409, 'Ô đã được giao cho nhân viên.');
     }
     if (operation == 'START' && slotOrderBlocked(slot)) {
       throw const ApiError(
@@ -282,6 +288,7 @@ class _SlotDetailState extends State<SlotDetail> {
     builder: (context, data, state) {
       final payload = objectOf(data), slot = objectOf(payload['slot']);
       final current = payload['current'] as Json?;
+      final inventoryTask = slot['inventoryTask'] as Json?;
       final kiosk = objectOf(payload['kiosk']);
       final online = kiosk['status'] == 'ONLINE';
       final held = slotOrderBlocked(slot);
@@ -346,14 +353,6 @@ class _SlotDetailState extends State<SlotDetail> {
                   ),
                 ],
                 const SizedBox(height: 12),
-                if (slot['bouquetId'] != null || slot['qrCode'] != null)
-                  InventoryField(
-                    'Hạn bán',
-                    slot['sellableUntil'] == null ||
-                            '${slot['sellableUntil']}'.startsWith('9999')
-                        ? 'Không giới hạn'
-                        : dateText(slot['sellableUntil']),
-                  ),
                 if (slot['orderCode'] != null)
                   InventoryField('Đơn hàng', '${slot['orderCode']}'),
                 InventoryField(
@@ -394,7 +393,28 @@ class _SlotDetailState extends State<SlotDetail> {
             ),
           ),
           const SizedBox(height: 20),
-          if (slot['zone'] == 'WALK_IN') ...[
+          if (inventoryTask != null) ...[
+            RecordCard(
+              title:
+                  const {
+                    'LOAD': 'Nạp hoa',
+                    'REMOVE': 'Thu hồi hoa',
+                    'REPLACE': 'Thay hoa',
+                  }[inventoryTask['action']] ??
+                  'Công việc tại ô',
+              subtitle:
+                  'Ô đã được giao cho nhân viên. Có thể thao tác lại khi công việc hoàn thành hoặc được hủy.',
+              status: inventoryTask['status'],
+            ),
+            OutlinedButton(
+              onPressed: state.busy || inventoryTask['canCancel'] != true
+                  ? null
+                  : () => cancelInventoryTask(state, inventoryTask),
+              child: const Text('Hủy công việc'),
+            ),
+            if (inventoryTask['canCancel'] != true)
+              const Text('Chờ phiên thao tác tại ô kết thúc trước khi hủy.'),
+          ] else if (slot['zone'] == 'WALK_IN') ...[
             Row(
               children: [
                 Expanded(
@@ -437,7 +457,8 @@ class _SlotDetailState extends State<SlotDetail> {
                 color: Color(0xFF617267),
               ),
             ),
-          if (selfService &&
+          if (inventoryTask == null &&
+              selfService &&
               online &&
               !held &&
               !activeSession &&
@@ -562,7 +583,8 @@ class _SlotDetailState extends State<SlotDetail> {
                 style: TextStyle(color: Color(0xFFB42318), height: 1.6),
               ),
           ],
-          if (selfService &&
+          if (inventoryTask == null &&
+              selfService &&
               !held &&
               slot['sensorEnabled'] != true &&
               slot['bouquetId'] != null &&
@@ -573,7 +595,8 @@ class _SlotDetailState extends State<SlotDetail> {
               slot: slot,
               onRemoved: state.reload,
             ),
-          if (selfService &&
+          if (inventoryTask == null &&
+              selfService &&
               (current == null ||
                   ['Completed', 'Recovered'].contains(current['stage'])) &&
               slot['zone'] == 'WALK_IN' &&
@@ -601,7 +624,8 @@ class _SlotDetailState extends State<SlotDetail> {
                 formValues: values,
               ),
             ),
-          if (!selfService &&
+          if (inventoryTask == null &&
+              !selfService &&
               !held &&
               !activeSession &&
               [
@@ -981,6 +1005,25 @@ class _SlotDetailState extends State<SlotDetail> {
       rethrow;
     }
   });
+
+  Future<void> cancelInventoryTask(ResourceViewState state, Json task) async {
+    final sellerId = widget.session.sellerId;
+    if (sellerId == null) return;
+    final form = await askForm(context, 'Hủy công việc', [
+      const InputSpec('report', 'Lý do hủy', minLength: 10, lines: 3),
+    ], submitLabel: 'Xác nhận hủy công việc');
+    if (form == null || !mounted) return;
+    final reason = form['report']!.trim();
+    await state.run(() async {
+      if (reason.length > 2000) {
+        throw const ApiError(400, 'Lý do tối đa 2.000 ký tự.');
+      }
+      await widget.api.post(
+        '/api/sellers/$sellerId/staff-tasks/${task['id']}/transition',
+        {'version': task['version'], 'status': 'CANCELLED', 'report': reason},
+      );
+    });
+  }
 
   Future<void> assign(
     ResourceViewState state,
