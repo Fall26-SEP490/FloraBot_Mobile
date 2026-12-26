@@ -106,7 +106,7 @@ class _KiosksPageState extends State<KiosksPage> {
                     children: [
                       Expanded(
                         child: Text(
-                          kioskDisplayName(kiosk),
+                          kioskName(kiosk),
                           style: const TextStyle(
                             fontSize: 16,
                             height: 1.4,
@@ -201,57 +201,38 @@ class SlotsPage extends StatefulWidget {
 }
 
 class _SlotsPageState extends State<SlotsPage> {
-  final resource = GlobalKey<ResourceViewState>();
   String search = '', filter = 'ALL';
-  List<Json> loadedSlots = [];
+  Json? currentKiosk;
+
+  Future<void> openSlotPage(
+    String title,
+    Widget page,
+    ResourceViewState state,
+  ) async {
+    await openPage(context, title, page);
+    if (mounted) await state.reload();
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      centerTitle: true,
+      centerTitle: false,
       title: Text(
-        kioskDisplayName(widget.kiosk),
+        kioskName(currentKiosk ?? widget.kiosk),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
       ),
       actions: [
-        PopupMenuButton<String>(
-          tooltip: 'Tùy chọn kiosk',
-          color: Colors.white,
-          surfaceTintColor: Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+        Padding(
+          padding: const EdgeInsets.only(right: 16),
+          child: Center(
+            child: StatusChip((currentKiosk ?? widget.kiosk)['status']),
           ),
-          itemBuilder: (_) => [
-            const PopupMenuItem(value: 'history', child: Text('Lịch sử')),
-            if (widget.session.role == AppRole.seller)
-              PopupMenuItem(
-                value: 'layout',
-                enabled: loadedSlots.isNotEmpty,
-                child: const Text('Đổi loại ô'),
-              ),
-          ],
-          onSelected: (value) async {
-            await openPage(
-              context,
-              value == 'history'
-                  ? 'Lịch sử · ${kioskDisplayName(widget.kiosk)}'
-                  : 'Đổi loại ô',
-              value == 'history'
-                  ? InventoryHistoryPage(widget.api, '${widget.kiosk['id']}')
-                  : SlotLayoutPage(
-                      widget.api,
-                      '${widget.kiosk['id']}',
-                      loadedSlots,
-                    ),
-            );
-            if (mounted) await resource.currentState?.reload();
-          },
         ),
       ],
     ),
     body: ResourceView(
-      key: resource,
       load: () async {
         final result = await Future.wait([
           widget.api.get('/api/me/kiosks/${widget.kiosk['id']}/slots'),
@@ -262,12 +243,12 @@ class _SlotsPageState extends State<SlotsPage> {
           result[2],
         ).where((row) => row['id'] == widget.kiosk['id']).firstOrNull;
         if (kiosk == null) throw const ApiError(404, 'Không tìm thấy kiosk.');
+        if (mounted) setState(() => currentKiosk = kiosk);
         final products = itemsOf(result[1]);
-        loadedSlots = itemsOf(result[0]);
         return {
           'kiosk': kiosk,
           'slots': [
-            for (final row in loadedSlots)
+            for (final row in itemsOf(result[0]))
               {
                 ...row,
                 'productName': products
@@ -279,7 +260,9 @@ class _SlotsPageState extends State<SlotsPage> {
       },
       builder: (context, data, state) {
         final payload = objectOf(data), kiosk = objectOf(payload['kiosk']);
-        final slots = itemsOf(payload['slots'])
+        final allSlots = itemsOf(payload['slots']);
+        final kioskId = '${widget.kiosk['id']}';
+        final slots = allSlots
             .where(
               (row) =>
                   (filter == 'ALL' ||
@@ -298,24 +281,34 @@ class _SlotsPageState extends State<SlotsPage> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
               children: [
-                Expanded(
-                  child: Text(
-                    valueOf(kiosk, 'address', 'Chưa có địa chỉ'),
-                    style: const TextStyle(
-                      fontSize: 12,
-                      height: 1.5,
-                      color: Color(0xFF617267),
-                    ),
+                OutlinedButton.icon(
+                  onPressed: () => openSlotPage(
+                    'Lịch sử · ${kioskName(kiosk)}',
+                    InventoryHistoryPage(widget.api, kioskId),
+                    state,
                   ),
+                  icon: const Icon(Icons.history, size: 18),
+                  label: const Text('Lịch sử'),
                 ),
-                const SizedBox(width: 12),
-                InventoryStatus(valueOf(kiosk, 'status')),
+                if (widget.session.role == AppRole.seller)
+                  OutlinedButton.icon(
+                    onPressed: allSlots.isEmpty
+                        ? null
+                        : () => openSlotPage(
+                            'Đổi loại ô',
+                            SlotLayoutPage(widget.api, kioskId, allSlots),
+                            state,
+                          ),
+                    icon: const Icon(Icons.swap_horiz, size: 18),
+                    label: const Text('Đổi loại ô'),
+                  ),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
             Row(
               children: [
                 Expanded(

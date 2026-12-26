@@ -282,21 +282,13 @@ class SlotLayoutPage extends StatefulWidget {
 class _SlotLayoutPageState extends State<SlotLayoutPage> {
   final selected = <String>{};
   String? revision;
-  int visibleHistory = 5;
   String get path => '/api/me/kiosks/${widget.kioskId}/slot-layout';
 
   @override
   Widget build(BuildContext context) => ResourceView(
-    load: () async {
-      final layout = objectOf(await widget.api.get(path));
-      final requests = await widget.api.get(
-        '/api/me/kiosks/${widget.kioskId}/layout-requests',
-      );
-      return {...layout, 'requests': requests};
-    },
+    load: () => widget.api.get(path),
     builder: (context, data, state) {
       final layout = objectOf(data);
-      final requests = newestFirst(itemsOf(layout['requests']));
       final occupied = {
         for (final row in widget.slots)
           if (row['id'] != null && slotHasFlowers(row)) row['id'],
@@ -441,7 +433,6 @@ class _SlotLayoutPageState extends State<SlotLayoutPage> {
                         await widget.api.post(path, body);
                         if (!context.mounted) return;
                         selected.clear();
-                        message(context, 'Đã đổi loại ô.');
                       });
                     },
               child: Text('Chuyển ${chosen.length} ô sang $target'),
@@ -451,78 +442,6 @@ class _SlotLayoutPageState extends State<SlotLayoutPage> {
               child: const Text('Bỏ chọn'),
             ),
           ],
-          const SizedBox(height: 24),
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Lịch sử đổi ô',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: forest,
-                  ),
-                ),
-              ),
-              if (requests.isEmpty)
-                const Text(
-                  'Chưa có',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF617267)),
-                ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          for (final row in requests.take(visibleHistory))
-            Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFDDE6DF)),
-              ),
-              child: ExpansionTile(
-                key: ValueKey(
-                  row['id'] ?? '${row['createdAt']}:${row['status']}',
-                ),
-                shape: const Border(),
-                collapsedShape: const Border(),
-                tilePadding: const EdgeInsets.symmetric(horizontal: 12),
-                childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                title: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '${row['walkInSlots']} tại chỗ · ${row['preorderSlots']} đặt trước',
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: forest,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(child: InventoryStatus('${row['status']}')),
-                  ],
-                ),
-                subtitle: Text(
-                  dateText(row['createdAt']),
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: Color(0xFF617267),
-                  ),
-                ),
-                children: [
-                  InventoryField('Lý do', valueOf(row, 'reason')),
-                  if (row['reviewNote'] != null)
-                    InventoryField('Phản hồi', '${row['reviewNote']}'),
-                ],
-              ),
-            ),
-          if (requests.length > visibleHistory)
-            TextButton(
-              onPressed: () => setState(() => visibleHistory += 5),
-              child: const Text('Xem thêm'),
-            ),
         ],
       );
     },

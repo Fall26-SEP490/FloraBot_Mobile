@@ -1,5 +1,15 @@
 typedef Json = Map<String, dynamic>;
 
+String kioskName(Json row) {
+  final name = valueOf(row, 'name', '').trim();
+  final code = valueOf(row, 'code', '').trim();
+  final suffix = ' · $code';
+  final label = code.isNotEmpty && name.endsWith(suffix)
+      ? name.substring(0, name.length - suffix.length).trim()
+      : name;
+  return label.isEmpty || label == code ? 'Kiosk' : label;
+}
+
 String kioskDisplayName(Json row) {
   final name = valueOf(row, 'name', '').trim();
   final code = valueOf(row, 'code', '').trim();

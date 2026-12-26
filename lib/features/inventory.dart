@@ -239,17 +239,19 @@ class _SlotDetailState extends State<SlotDetail> {
                       '${p['id']}': '${p['name']} (còn ${p['quantity']})',
                   },
                 ),
-              const InputSpec(
-                'reason',
-                'Lý do / ghi chú',
-                minLength: 5,
-                lines: 3,
-              ),
+              if (action != 'LOAD')
+                const InputSpec(
+                  'reason',
+                  'Lý do / ghi chú',
+                  minLength: 5,
+                  lines: 3,
+                ),
             ],
             submitLabel: 'Mở ô',
           );
       if (form == null) return;
-      reason = form['reason']!;
+      final note = form['reason']?.trim();
+      if (note != null && note.isNotEmpty) reason = note;
       productId = form['productId'];
     } else {
       final form = await askForm(context, 'Mở ô để tiếp tục', [
@@ -267,7 +269,7 @@ class _SlotDetailState extends State<SlotDetail> {
       'action': action ?? current?['action'],
       'expectedBouquetId': slot['bouquetId'],
       'productId': productId ?? current?['newProductId'],
-      'reason': reason,
+      if (operation != 'START' || action != 'LOAD') 'reason': reason,
       if (operation == 'RETRY') 'requestId': const Uuid().v4(),
     });
     if (mounted) message(context, 'Đã gửi yêu cầu mở ô. Chờ tủ phản hồi.');
@@ -628,36 +630,6 @@ class _SlotDetailState extends State<SlotDetail> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Row(
-                    children: [
-                      Icon(
-                        Icons.report_problem_outlined,
-                        size: 19,
-                        color: Color(0xFFB42318),
-                      ),
-                      SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Báo sự cố thiết bị ô tủ',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: forest,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Nếu cửa ô kẹt, cảm biến lỗi hoặc thiết bị có sự cố, gửi báo cáo kèm ảnh để đội vận hành kiểm tra và điều phối kỹ thuật viên.',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      height: 1.5,
-                      color: Color(0xFF617267),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
                   if (slot['status'] == 'FAULT' || deviceFaultReported) ...[
                     if (matchingRepairs.isNotEmpty)
                       for (final repair in matchingRepairs) ...[
@@ -1018,6 +990,11 @@ class _SlotDetailState extends State<SlotDetail> {
     if (form['action'] != 'REMOVE' && (form['productId'] ?? '').isEmpty) {
       throw const ApiError(400, 'Chọn mẫu hoa khi nạp hoặc thay hoa.');
     }
+    final note = form['reason']?.trim();
+    final actionLabel = switch (form['action']) {
+      'REPLACE' => 'Thay hoa tại ô',
+      _ => 'Thu hồi hoa tại ô',
+    };
     await widget.api.post('/api/me/inventory-tasks', {
       'id': const Uuid().v4(),
       'assigneeId': form['assigneeId'],
@@ -1026,7 +1003,10 @@ class _SlotDetailState extends State<SlotDetail> {
       'action': form['action'],
       'expectedBouquetId': slot['bouquetId'],
       'productId': form['action'] == 'REMOVE' ? null : form['productId'],
-      'instructions': form['instructions'],
+      if (form['action'] != 'LOAD')
+        'instructions': note == null || note.isEmpty
+            ? "$actionLabel ${valueOf(slot, 'slotCode')}"
+            : note,
     });
     if (mounted) message(context, 'Đã giao việc cho nhân viên.');
   });
@@ -1107,11 +1087,8 @@ class _SlotAssignmentFormState extends State<_SlotAssignmentForm> {
         busy: widget.busy,
         canOpen: true,
         staff: people,
-        onStart: (action, values) => widget.onAssign({
-          ...values,
-          'action': action,
-          'instructions': values['reason']!,
-        }),
+        onStart: (action, values) =>
+            widget.onAssign({...values, 'action': action}),
       );
     },
   );
@@ -1296,6 +1273,7 @@ class _SlotOperationFormState extends State<_SlotOperationForm> {
                 ),
                 initialValue: productId,
                 isExpanded: true,
+                menuMaxHeight: 4 * kMinInteractiveDimension + 16,
                 decoration: const InputDecoration(
                   labelText: 'Mẫu hoa',
                   hintText: 'Chọn mẫu hoa',
@@ -1327,30 +1305,32 @@ class _SlotOperationFormState extends State<_SlotOperationForm> {
                 ),
               const SizedBox(height: 16),
             ],
-            TextFormField(
-              controller: reason,
-              enabled: !widget.busy,
-              minLines: 2,
-              maxLines: 3,
-              maxLength: assignment ? 2000 : 500,
-              decoration: InputDecoration(
-                labelText: assignment
-                    ? 'Hướng dẫn công việc'
-                    : 'Lý do thao tác',
-                hintText: assignment
-                    ? 'Nội dung công việc, từ 10 ký tự'
-                    : 'Nhập lý do, từ 5 ký tự',
-                floatingLabelBehavior: FloatingLabelBehavior.always,
-                alignLabelWithHint: true,
-                counterText: '',
+            if (selectedAction != 'LOAD')
+              TextFormField(
+                controller: reason,
+                enabled: !widget.busy,
+                minLines: 2,
+                maxLines: 3,
+                maxLength: 500,
+                decoration: InputDecoration(
+                  labelText: assignment
+                      ? 'Hướng dẫn công việc'
+                      : 'Lý do thao tác',
+                  hintText: 'Không bắt buộc',
+                  floatingLabelBehavior: FloatingLabelBehavior.always,
+                  alignLabelWithHint: true,
+                  counterText: '',
+                ),
+                validator: (value) {
+                  final length = (value ?? '').trim().length;
+                  if (length == 0 || length >= (assignment ? 10 : 5)) {
+                    return null;
+                  }
+                  return assignment
+                      ? 'Nhập hướng dẫn từ 10 ký tự.'
+                      : 'Nhập lý do từ 5 ký tự.';
+                },
               ),
-              validator: (value) =>
-                  (value ?? '').trim().length < (assignment ? 10 : 5)
-                  ? assignment
-                        ? 'Nhập hướng dẫn từ 10 ký tự.'
-                        : 'Nhập lý do từ 5 ký tự.'
-                  : null,
-            ),
             const SizedBox(height: 12),
             FilledButton(
               onPressed:
@@ -1361,7 +1341,8 @@ class _SlotOperationFormState extends State<_SlotOperationForm> {
                   : () {
                       if (form.currentState?.validate() != true) return;
                       widget.onStart(selectedAction, {
-                        'reason': reason.text.trim(),
+                        if (selectedAction != 'LOAD')
+                          'reason': reason.text.trim(),
                         'productId': ?productId,
                         'assigneeId': ?assigneeId,
                       });

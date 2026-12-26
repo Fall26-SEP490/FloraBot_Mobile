@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../core/api.dart';
 import '../core/models.dart';
 import '../ui/common.dart';
-import '../ui/inventory_widgets.dart';
 import '../ui/workspace_style.dart';
 
 class KioskOverviewPage extends StatelessWidget {
@@ -16,7 +15,7 @@ class KioskOverviewPage extends StatelessWidget {
     appBar: AppBar(
       centerTitle: true,
       title: Text(
-        valueOf(kiosk, 'name', 'Kiosk'),
+        kioskName(kiosk),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
@@ -36,7 +35,7 @@ class KioskOverviewPage extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             WorkspaceHero(
-              title: valueOf(current, 'name', 'Kiosk'),
+              title: kioskName(current),
               subtitle: 'Tủ hoa FloraBot',
             ),
             const SizedBox(height: 14),
@@ -62,17 +61,23 @@ class KioskOverviewPage extends StatelessWidget {
                           ),
                         ),
                       ),
-                      InventoryStatus(valueOf(current, 'status')),
+                      const SizedBox(width: 8),
+                      StatusChip(current['status']),
                     ],
                   ),
                   const SizedBox(height: 12),
-                  Text(
-                    valueOf(current, 'address', 'Chưa có địa chỉ'),
-                    style: const TextStyle(
-                      fontSize: 13,
-                      height: 1.5,
-                      color: forest,
-                    ),
+                  const Divider(height: 1, color: Color(0xFFDDE6DF)),
+                  const SizedBox(height: 14),
+                  _KioskInfoLine(
+                    icon: Icons.tag_rounded,
+                    label: 'Mã kiosk',
+                    value: valueOf(current, 'code', 'Chưa có mã'),
+                  ),
+                  const SizedBox(height: 14),
+                  _KioskInfoLine(
+                    icon: Icons.place_outlined,
+                    label: 'Địa chỉ',
+                    value: valueOf(current, 'address', 'Chưa có địa chỉ'),
                   ),
                 ],
               ),
@@ -83,6 +88,54 @@ class KioskOverviewPage extends StatelessWidget {
         );
       },
     ),
+  );
+}
+
+class _KioskInfoLine extends StatelessWidget {
+  const _KioskInfoLine({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label, value;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: const Color(0xFFEDF5EF),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Icon(icon, size: 18, color: forest),
+      ),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: const TextStyle(fontSize: 12, color: Color(0xFF617267)),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              value,
+              style: const TextStyle(
+                fontSize: 14,
+                height: 1.4,
+                fontWeight: FontWeight.w600,
+                color: forest,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ],
   );
 }
 

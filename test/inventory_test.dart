@@ -212,15 +212,19 @@ void main() {
         tester.getRect(find.byType(TextField)).top,
         tester.getRect(statusFilter).top,
       );
-      expect(tester.widget<AppBar>(find.byType(AppBar)).centerTitle, isTrue);
-      expect(find.text('Lịch sử'), findsNothing);
-      await tester.tap(find.byTooltip('Tùy chọn kiosk'));
-      await tester.pumpAndSettle();
+      final appBar = find.byType(AppBar);
+      expect(
+        find.descendant(of: appBar, matching: find.text('Kiosk Hà Nội')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: appBar, matching: find.text('Ngoại tuyến')),
+        findsOneWidget,
+      );
       expect(find.text('Lịch sử'), findsOneWidget);
       expect(find.text('Đổi loại ô'), findsOneWidget);
+      expect(find.byTooltip('Tùy chọn kiosk'), findsNothing);
       expect(find.text('Vị trí kiosk'), findsNothing);
-      await tester.tapAt(const Offset(8, 400));
-      await tester.pumpAndSettle();
       expect(find.byType(DropdownButtonFormField<String>), findsNothing);
       await tester.tap(statusFilter);
       await tester.pumpAndSettle();
@@ -259,11 +263,16 @@ void main() {
     );
     addTearDown(api.dispose);
     await render(tester, KiosksPage(api, seller));
+    expect(find.text('Kiosk Hà Nội'), findsOneWidget);
+    expect(find.textContaining('K-HN-01'), findsNothing);
     expect(find.text('Xem kiosk'), findsOneWidget);
     expect(find.text('Xem ô tủ'), findsOneWidget);
     expect(paths.where((p) => p.endsWith('/slots')), isEmpty);
     await tester.tap(find.text('Xem kiosk'));
     await tester.pumpAndSettle();
+    expect(find.text('Mã kiosk'), findsOneWidget);
+    expect(find.text('K-HN-01'), findsOneWidget);
+    expect(find.text('Hòa Lạc, Hà Nội'), findsOneWidget);
     expect(find.text('Cảm biến ô tủ'), findsOneWidget);
     expect(paths, contains('/api/kiosks/kiosk/flower-presence'));
     expect(paths.where((p) => p.endsWith('/slots')), isEmpty);
@@ -272,6 +281,8 @@ void main() {
     await tester.tap(find.text('Xem ô tủ'));
     await tester.pumpAndSettle();
     expect(find.text('Ô S01'), findsOneWidget);
+    expect(find.textContaining('K-HN-01'), findsNothing);
+    expect(find.text('Hòa Lạc, Hà Nội'), findsNothing);
     expect(find.text('Cảm biến ô tủ'), findsNothing);
     expect(paths, contains('/api/me/kiosks/kiosk/slots'));
     await tester.pageBack();
