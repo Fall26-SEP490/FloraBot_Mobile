@@ -174,7 +174,9 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
 
   Future<Json?> readCurrent() async {
     try {
-      return objectOf(await api.get(currentPath));
+      final value = await api.get(currentPath);
+      if (value is List) return itemsOf(value).firstOrNull;
+      return value == null ? null : objectOf(value);
     } on ApiError catch (e) {
       if (e.status == 404) return null;
       rethrow;

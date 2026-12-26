@@ -125,9 +125,9 @@ class _RefundHistoryState extends State<_RefundHistory> {
 
   Future<Json> load() async {
     bool incomplete = false;
-    Future<Json> read(String path, {bool optional = false}) async {
+    Future<dynamic> read(String path, {bool optional = false}) async {
       try {
-        return objectOf(await widget.api.get(path));
+        return await widget.api.get(path);
       } on ApiError catch (e) {
         if (!optional || e.status != 404) incomplete = true;
         return {};
@@ -138,19 +138,24 @@ class _RefundHistoryState extends State<_RefundHistory> {
       read('/api/member/kiosk-applications/current', optional: true),
       read(rentalBoardPath),
     ]);
-    final current = sources.first;
+    final applications = sources.first is List
+        ? itemsOf(sources.first)
+        : [objectOf(sources.first ?? <String, dynamic>{})];
+    final board = objectOf(sources.last ?? <String, dynamic>{});
     // Older requests have no payout details. Never reuse the latest bank account for them.
     final refunds = <String, Json>{};
-    if (current['status'] == 'REFUNDED' && current['id'] != null) {
-      refunds['${current['id']}'] = current;
+    for (final app in applications) {
+      if (app['status'] == 'REFUNDED' && app['id'] != null) {
+        refunds['${app['id']}'] = app;
+      }
     }
-    for (final r in itemsOf(sources.last['requests'] ?? [])) {
+    for (final r in itemsOf(board['requests'] ?? [])) {
       if (r['status'] != 'REFUNDED') continue;
       final id = valueOf(r, 'applicationId', valueOf(r, 'id', ''));
       if (id.isNotEmpty) refunds.putIfAbsent(id, () => {...r, 'id': id});
     }
     return {
-      'acceptances': sources.last['acceptances'] ?? [],
+      'acceptances': board['acceptances'] ?? [],
       'rows': newestFirst(refunds.values.toList(), fallback: 'submittedAt'),
       'incomplete': incomplete,
     };
