@@ -9,7 +9,8 @@ import '../ui/inventory_widgets.dart';
 import 'inventory.dart' show openPage;
 import 'kiosk_application.dart';
 import 'lease_review.dart';
-import 'rental_plans.dart' show rentalBoardPath;
+import 'seller_tools.dart' show TerminationDetail;
+import 'rental_plans.dart' show rentalBoardPath, readRentalBoard;
 
 const rentalLabels = {
   'ACTIVE': 'Đang hiệu lực',
@@ -17,7 +18,7 @@ const rentalLabels = {
   'PAST_DUE': 'Quá hạn',
   'EXPIRED': 'Hết hạn',
   'CANCELLED': 'Đã hủy',
-  'TERMINATED': 'Đã chấm dứt',
+  'TERMINATED': 'Đã hủy',
 };
 
 String rentalDate(dynamic value) {
@@ -127,6 +128,7 @@ class _RefundHistoryState extends State<_RefundHistory> {
     bool incomplete = false;
     Future<dynamic> read(String path, {bool optional = false}) async {
       try {
+        if (path == rentalBoardPath) return await readRentalBoard(widget.api);
         return await widget.api.get(path);
       } on ApiError catch (e) {
         if (!optional || e.status != 404) incomplete = true;
@@ -474,7 +476,7 @@ class KioskRentalDetail extends StatelessWidget {
 
   Future<num?> nextFee() async {
     try {
-      final board = objectOf(await api.get(rentalBoardPath));
+      final board = objectOf(await readRentalBoard(api));
       final unit = itemsOf(
         board['units'] ?? [],
       ).where((row) => row['id'] == kioskId).firstOrNull;
@@ -628,6 +630,20 @@ class KioskRentalDetail extends StatelessWidget {
               child: const Text('Gia hạn thêm 12 tháng'),
             ),
           ],
+          if (current != null)
+            OutlinedButton(
+              onPressed: state.busy
+                  ? null
+                  : () async {
+                      await openPage(
+                        context,
+                        'Chấm dứt thuê',
+                        TerminationDetail(api, session, kiosk),
+                      );
+                      if (context.mounted) await state.reload();
+                    },
+              child: const Text('Hủy thuê'),
+            ),
         ],
       );
     },

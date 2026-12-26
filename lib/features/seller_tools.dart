@@ -143,18 +143,13 @@ class _AccessoriesPageState extends State<AccessoriesPage> {
                     state.busy || uncertainRestocks.contains('${item['id']}')
                     ? null
                     : () => state.run(() async {
-                        final form = await askForm(
-                          context,
-                          'Bổ sung tồn kho',
-                          [
-                            const InputSpec(
-                              'quantity',
-                              'Số lượng thêm',
-                              numeric: true,
-                            ),
-                          ],
-                          submitLabel: 'Kiểm tra số lượng',
-                        );
+                        final form = await askForm(context, 'Bổ sung tồn kho', [
+                          const InputSpec(
+                            'quantity',
+                            'Số lượng thêm',
+                            numeric: true,
+                          ),
+                        ], submitLabel: 'Kiểm tra số lượng');
                         if (form == null || !context.mounted) return;
                         final qty = integerInput(form['quantity']);
                         final current =
@@ -297,6 +292,31 @@ class TerminationsPage extends StatelessWidget {
   );
 }
 
+String terminationProgress(Json item) {
+  if (item['status'] != 'ACCEPTED') {
+    return const {
+          'REQUESTED': 'Chờ duyệt chấm dứt',
+          'REJECTED': 'Đã từ chối',
+          'CANCELLED': 'Đã rút yêu cầu',
+          'COMPLETED': 'Đã tháo dỡ',
+        }[item['status']] ??
+        'Chưa rõ trạng thái';
+  }
+  return const {
+        'SUBMITTED': 'Chờ duyệt báo cáo',
+        'ASSIGNED': 'Đã phân công kỹ thuật viên',
+        'IN_PROGRESS': 'Đang tháo dỡ',
+        'COMPLETED': 'Đã tháo dỡ',
+        'CANCELLED': 'Chờ phân công kỹ thuật viên',
+      }[item['removalTaskStatus']] ??
+      const {
+        'AWAITING_MANAGER_CONFIRMATION': 'Chờ duyệt báo cáo',
+        'DISMANTLING': 'Đang tháo dỡ',
+        'TERMINATION_COMPLETED': 'Đã tháo dỡ',
+      }[item['lifecycleStatus']] ??
+      'Chờ phân công kỹ thuật viên';
+}
+
 class TerminationDetail extends StatelessWidget {
   const TerminationDetail(this.api, this.session, this.kiosk, {super.key});
   final ApiClient api;
@@ -324,12 +344,13 @@ class TerminationDetail extends StatelessWidget {
           PageTitle(
             valueOf(kiosk, 'name'),
             'Yêu cầu được quản lý vận hành xét duyệt.',
-            status: item.isEmpty ? null : StatusChip(item['status']),
+            status: item.isEmpty
+                ? null
+                : StatusChip(item['status'], label: terminationProgress(item)),
           ),
           if (item.isNotEmpty) ...[
             Text(valueOf(item, 'reason')),
             Text(valueOf(item, 'reviewReason', '')),
-            Text('Tiến độ: ${item['lifecycleStatus'] ?? ''}'),
           ],
           if (item.isEmpty ||
               ['CANCELLED', 'REJECTED', 'COMPLETED'].contains(item['status']))

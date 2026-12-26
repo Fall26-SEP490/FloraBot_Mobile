@@ -192,6 +192,24 @@ class _SlotDetailState extends State<SlotDetail> {
     };
   }
 
+  Future<void> checkInventorySlot(Json previous) async {
+    final slots = itemsOf(
+      await widget.api.get('/api/me/kiosks/$kioskId/slots'),
+    );
+    final latest = slots.where((s) => s['id'] == slotId).firstOrNull;
+    if (latest == null ||
+        latest['inventoryTask'] != null ||
+        latest['status'] != previous['status'] ||
+        latest['zone'] != previous['zone'] ||
+        latest['bouquetId'] != previous['bouquetId'] ||
+        slotOrderBlocked(latest)) {
+      throw const ApiError(
+        409,
+        'Ô đã có việc hoặc trạng thái đã thay đổi. Hãy kiểm tra lại ô.',
+      );
+    }
+  }
+
   Future<void> issue(
     ResourceViewState state,
     Json slot,
@@ -265,6 +283,12 @@ class _SlotDetailState extends State<SlotDetail> {
       ]);
       if (form == null) return;
       reason = form['reason']!;
+    }
+    if (operation == 'START' &&
+        pendingSessionId == null &&
+        (action == 'LOAD' || action == 'REPLACE')) {
+      await checkInventorySlot(slot);
+      if (!mounted) return;
     }
     pendingSessionId ??= const Uuid().v4();
     await widget.api.post('/api/me/maintenance-open', {
@@ -1038,6 +1062,8 @@ class _SlotDetailState extends State<SlotDetail> {
       'REPLACE' => 'Thay hoa tại ô',
       _ => 'Thu hồi hoa tại ô',
     };
+    await checkInventorySlot(slot);
+    if (!mounted) return;
     await widget.api.post('/api/me/inventory-tasks', {
       'id': const Uuid().v4(),
       'assigneeId': form['assigneeId'],

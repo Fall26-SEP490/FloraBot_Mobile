@@ -1,4 +1,3 @@
-import 'package:florabot_mobile/ui/vietnam_bank_picker.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -581,27 +580,12 @@ void main() {
       await tester.pumpWidget(host(KioskApplicationPage(api, customer)));
       await tester.pumpAndSettle();
       final fields = find.byType(TextFormField);
-      final values = [
-        'Shop Hoa Mới',
-        '0901234567',
-        'shop@example.test',
-        'NGUYEN VAN A',
-        '123456789',
-      ];
+      final values = ['Shop Hoa Mới', '0901234567', 'shop@example.test'];
       for (var i = 0; i < values.length; i++) {
         final field = fields.at(i);
         await tester.ensureVisible(field);
         await tester.enterText(field, values[i]);
       }
-      final bank = find.descendant(
-        of: find.byType(VietnamBankField),
-        matching: find.byType(TextField),
-      );
-      await tester.ensureVisible(bank);
-      await tester.enterText(bank, 'MB');
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Quân đội').last);
-      await tester.pumpAndSettle();
       await tapBusyModal(tester, 'K-01 · Tủ Nguyễn Trãi');
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.byType(CheckboxListTile));
@@ -611,7 +595,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(postPath, '/api/member/kiosk-applications');
       expect(posted?['shopName'], values[0]);
-      expect(posted?['bankAccountNumber'], '123456789');
+      expect(posted?.containsKey('bankAccountNumber'), isFalse);
       expect(posted?['kioskId'], 'kiosk-1');
       expect(posted?.containsKey('latitude'), isFalse);
       expect(paths.any((path) => path.startsWith('/api/sellers/')), isFalse);

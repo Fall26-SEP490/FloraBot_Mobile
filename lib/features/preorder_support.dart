@@ -40,10 +40,11 @@ bool preorderClosed(Json row) =>
     }.contains(preorderState(row));
 bool preorderCanCancel(Json row, bool seller) =>
     !preorderIsStorePickup(row) &&
-    (row['orderStatus'] == null
+    (seller
+        ? row['state'] == 'REQUESTED' && row['orderStatus'] == null
+        : row['orderStatus'] == null
         ? row['state'] == 'REQUESTED' || row['state'] == 'QUOTED'
-        : row['orderStatus'] == 'AWAITING_PAYMENT' ||
-              (seller && row['orderStatus'] == 'PAID'));
+        : row['orderStatus'] == 'AWAITING_PAYMENT');
 bool preorderQuoteExpired(Json row, [DateTime? now]) {
   final expiry = DateTime.tryParse('${row['quoteExpiresAt']}');
   return expiry != null && !expiry.isAfter(now ?? DateTime.now());

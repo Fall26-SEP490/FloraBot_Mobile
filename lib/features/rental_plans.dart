@@ -10,6 +10,27 @@ import 'personal_refund_profile.dart';
 
 const rentalBoardPath = '/api/kiosk-rentals';
 
+Future<Json> readRentalBoard(ApiClient api) async {
+  const keys = ['types', 'requests', 'acceptances', 'units'];
+  final result = <String, dynamic>{};
+  for (var page = 1; page <= 1000; page++) {
+    final data = objectOf(
+      await api.get(
+        page == 1 ? rentalBoardPath : '$rentalBoardPath?page=$page',
+      ),
+    );
+    if (page == 1) result.addAll(data);
+    for (final key in keys) {
+      if (page == 1) {
+        result[key] = <dynamic>[];
+      }
+      (result[key] as List).addAll(data[key] as List? ?? const []);
+    }
+    if (!keys.any((key) => data['${key}HasMore'] == true)) return result;
+  }
+  throw const ApiError(400, 'Chưa tải hết danh sách thuê tủ.');
+}
+
 class RentalPlans extends StatefulWidget {
   const RentalPlans(
     this.api,
@@ -29,7 +50,7 @@ class RentalPlans extends StatefulWidget {
 }
 
 class _RentalPlansState extends State<RentalPlans> {
-  late final Future<dynamic> board = widget.api.get(rentalBoardPath);
+  late final Future<dynamic> board = readRentalBoard(widget.api);
   bool sending = false;
   String? error;
   Timer? pendingTimer;
@@ -55,7 +76,7 @@ class _RentalPlansState extends State<RentalPlans> {
           return;
         }
         try {
-          final latest = objectOf(await widget.api.get(rentalBoardPath));
+          final latest = objectOf(await readRentalBoard(widget.api));
           if (mounted &&
               !sending &&
               !itemsOf(latest['requests'] ?? []).any(
