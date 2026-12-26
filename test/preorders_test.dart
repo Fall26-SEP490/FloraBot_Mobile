@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:florabot_mobile/features/direct_refund.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -77,6 +78,75 @@ Future<void> tapModal(WidgetTester tester, Finder target) async {
 }
 
 void main() {
+  testWidgets(
+    'seller confirms only completed payment orders before requesting a refund',
+    (tester) async {
+      final writes = <Json>[];
+      final api = ApiClient(
+        Uri.parse('https://example.test'),
+        transport: MockClient((r) async {
+          if (r.method == 'GET') {
+            expect(r.url.path, '/api/sellers/shop/payments/payment');
+            return json({
+              'orders': [
+                {
+                  'status': 'PAID',
+                  'id': 'pending',
+                  'orderCode': 'FB0',
+                  'amount': 10000,
+                },
+                {
+                  'status': 'COMPLETED',
+                  'id': 'complete',
+                  'orderCode': 'FB1',
+                  'amount': 15000,
+                },
+              ],
+            });
+          }
+          expect(r.method, 'POST');
+          expect(r.url.path, '/api/sellers/shop/refunds');
+          writes.add(objectOf(jsonDecode(r.body)));
+          return json({'status': 'PENDING'});
+        }),
+      );
+      addTearDown(api.dispose);
+      await render(tester, PaymentOrders(api, 'shop', 'payment'));
+      await tapModal(tester, find.text('Xem đơn để hoàn tiền'));
+      expect(find.textContaining('FB0'), findsNothing);
+      await tapModal(tester, find.text('Tạo yêu cầu hoàn tiền'));
+      await tester.enterText(find.byType(TextFormField).first, '10000');
+      await tester.enterText(find.byType(TextFormField).last, 'Hoa bị hỏng');
+      await tapModal(tester, find.text('Xem lại'));
+      await tester.pumpAndSettle();
+      expect(writes, isEmpty);
+      await tapModal(tester, find.text('Xác nhận'));
+      await tester.pumpAndSettle();
+      expect(writes, [
+        {'orderId': 'complete', 'amount': 10000, 'reason': 'Hoa bị hỏng'},
+      ]);
+      expect(find.text('Kiểm tra trong danh sách hoàn tiền'), findsOneWidget);
+    },
+  );
+  test('slot picker reads later pages', () async {
+    final api = ApiClient(
+      Uri.parse('https://example.test'),
+      transport: MockClient((r) async {
+        final page = r.url.queryParameters['page'];
+        return json({
+          'items': [
+            {'id': page},
+          ],
+          'hasMore': page == '1',
+        });
+      }),
+    );
+    addTearDown(api.dispose);
+    expect(
+      itemsOf(await api.get('/api/me/kiosks/k1/slots')).map((row) => row['id']),
+      ['1', '2'],
+    );
+  });
   testWidgets('accessory reminder preserves quote draft across chat', (
     tester,
   ) async {
@@ -165,13 +235,18 @@ void main() {
     'staff assignment filters unsafe slots and reuses ID after retry',
     (tester) async {
       final row = {...sample(), 'orderStatus': 'PAID', 'ready': false};
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      var cancelled = false;
       final bodies = <Json>[];
       final api = ApiClient(
         Uri.parse('https://example.test'),
         transport: MockClient((r) async {
           if (r.method == 'POST') {
             bodies.add(objectOf(jsonDecode(r.body)));
-            return json({}, bodies.length == 1 ? 503 : 200);
+            return json({'id': 'task-1'}, bodies.length == 1 ? 503 : 200);
+          }
+          if (r.url.path.endsWith('/staff-tasks/task-1')) {
+            return json({'status': cancelled ? 'CANCELLED' : 'ASSIGNED'});
           }
           if (r.url.path.endsWith('/staff')) {
             return json([
@@ -187,6 +262,15 @@ void main() {
                 'zone': 'PREORDER',
                 'status': 'RENTED_EMPTY',
                 'sensorReady': true,
+              },
+              {
+                'id': 'busy',
+                'slotCode': 'S05',
+                'kioskId': 'kiosk',
+                'zone': 'PREORDER',
+                'status': 'RENTED_EMPTY',
+                'sensorReady': true,
+                'inventoryTask': {'status': 'ASSIGNED'},
               },
               {
                 'id': 'bad',
@@ -227,6 +311,7 @@ void main() {
       await tapModal(tester, find.text('Nhân viên An').last);
       await tapModal(tester, find.byType(DropdownButtonFormField<String>).last);
       expect(find.text('S04'), findsNothing);
+      expect(find.text('S05'), findsNothing);
       await tapModal(tester, find.text('S03').last);
       await tester.enterText(
         find.byType(TextFormField),
@@ -243,7 +328,14 @@ void main() {
       expect(bodies[0]['id'], bodies[1]['id']);
       expect(bodies.last['slotId'], 'slot');
       expect(bodies.last['assigneeId'], 'staff');
-      expect(find.text('Hủy đơn'), findsOneWidget);
+      expect(find.text('Giao nhân viên nạp hoa'), findsNothing);
+      expect(find.text('Tự nạp hoa'), findsNothing);
+      expect(find.text('Đã giao nhân viên nạp hoa'), findsOneWidget);
+      cancelled = true;
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+      expect(find.text('Giao nhân viên nạp hoa'), findsOneWidget);
+      expect(find.text('Hủy đơn'), findsNothing);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },
@@ -433,14 +525,14 @@ void main() {
       isFalse,
     );
     expect(preorderCanCancel(row, false), isFalse);
-    expect(preorderCanCancel(row, true), isTrue);
+    expect(preorderCanCancel(row, true), isFalse);
     expect(
       preorderCanCancel({...row, 'orderStatus': 'AWAITING_PAYMENT'}, true),
-      isTrue,
+      isFalse,
     );
     expect(
       preorderCanCancel({...row, 'state': 'QUOTED', 'orderStatus': null}, true),
-      isTrue,
+      isFalse,
     );
     expect(preorderCanCancel(sample(), true), isFalse);
     expect(
@@ -602,7 +694,15 @@ void main() {
     addTearDown(api.dispose);
     await render(tester, OrderDetail(api, session(true), row));
     await tapModal(tester, find.text('Báo giá'));
-    expect(paths.any((p) => p.endsWith('/accessories?scope=ALL')), isTrue);
+    expect(
+      paths.any(
+        (p) =>
+            Uri.parse(p).path.endsWith('/accessories') &&
+            Uri.parse(p).queryParameters['scope'] == 'ALL' &&
+            Uri.parse(p).queryParameters['page'] == '1',
+      ),
+      isTrue,
+    );
     await tester.enterText(find.byType(TextFormField).first, '20000');
     await tester.pump();
     expect(find.textContaining('Tổng báo giá: 21.000 đ'), findsOneWidget);
@@ -685,7 +785,7 @@ void main() {
       expect(find.text('Báo giá'), findsNothing);
       expect(find.text('Chỉnh sửa báo giá'), findsNothing);
       expect(find.text('Từ chối nhận đơn'), findsNothing);
-      expect(find.text('Hủy đơn'), findsOneWidget);
+      expect(find.text('Hủy đơn'), findsNothing);
       expect(find.text('Nhắn khách'), findsOneWidget);
       expect(writes, 2);
       await tester.pumpWidget(const SizedBox());
@@ -925,7 +1025,7 @@ void main() {
   }
 
   testWidgets(
-    'seller sees the ordered bouquet and confirms a paid preorder cancellation',
+    'seller sees the ordered bouquet and cannot cancel a paid preorder',
     (tester) async {
       final row = {...sample(), 'orderStatus': 'PAID', 'ready': false};
       Json? cancellation;
@@ -962,17 +1062,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      await tapModal(tester, find.text('Hủy đơn'));
-      await tester.enterText(
-        find.byType(TextFormField),
-        'Shop không thể chuẩn bị hoa',
-      );
-      await tapModal(tester, find.text('Xem lại yêu cầu hủy'));
-      expect(find.textContaining('sẽ tạo yêu cầu hoàn tiền'), findsOneWidget);
       expect(cancellation, isNull);
-      await tapModal(tester, find.text('Xác nhận'));
-      await tester.pumpAndSettle();
-      expect(cancellation, {'reason': 'Shop không thể chuẩn bị hoa'});
       expect(find.text('Hủy đơn'), findsNothing);
       await tester.pumpWidget(const SizedBox());
     },

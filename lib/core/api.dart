@@ -82,7 +82,42 @@ class ApiClient {
     return uri;
   }
 
-  Future<dynamic> get(String path) => request('GET', path);
+  static final _directoryRoutes = [
+    'kiosks',
+    'me/(?:products|technical-repairs|kiosks(?:/[^/]+/(?:slots|layout-requests))?)',
+    'sellers/[^/]+/(?:kiosks|staff(?:/accounts)?|staff-delivery-scopes|accessories|preorder-retrievals|kiosks/[^/]+/location-requests)',
+    'operations/(?:kiosks/rental-inventory|eligible-kiosks|technicians|staff|sellers/[^/]+/(?:accounts|kiosks)|kiosk-applications/refunds|kiosk-location-requests)',
+    'admin/(?:kiosks|slots|managers|staff|staff-delivery-scopes)',
+    '(?:member/)?kiosks/[^/]+/catalog/accessories',
+    'member/sellers/[^/]+/catalog/accessories',
+    'staff/(?:kiosk-health|kiosk-installations(?:/[^/]+/evidence)?)',
+    'kiosk-locations|kiosk-leases|kiosk-rental-inventory|member/kiosk-applications/current',
+  ].join('|');
+  static final _directories = RegExp('^/api/(?:$_directoryRoutes)\$');
+
+  Future<dynamic> get(String path) async {
+    final uri = Uri.parse(path);
+    if (!_directories.hasMatch(uri.path) ||
+        ['page', 'pageSize', 'limit'].any(uri.queryParameters.containsKey)) {
+      return request('GET', path);
+    }
+    final rows = <Json>[];
+    for (var page = 1; page <= 1000; page++) {
+      final url = uri.replace(
+        queryParameters: {
+          ...uri.queryParameters,
+          'page': '$page',
+          'pageSize': '100',
+        },
+      );
+      final result = await request('GET', url.toString());
+      if (result is! Map || result['items'] is! List) return result;
+      rows.addAll(itemsOf(result));
+      if (result['hasMore'] != true) return rows;
+    }
+    throw const ApiError(500, 'Chưa tải hết danh sách. Vui lòng thử lại.');
+  }
+
   Future<dynamic> post(String path, [Json? body]) =>
       request('POST', path, body: body ?? {});
   Future<dynamic> put(String path, Json body) =>

@@ -185,7 +185,7 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
 
   Future<Json?> readPaymentBooking(Json app) async {
     try {
-      final board = objectOf(await api.get(rentalBoardPath));
+      final board = objectOf(await readRentalBoard(api));
       return itemsOf(
         board['requests'] ?? [],
       ).where((booking) => booking['applicationId'] == app['id']).firstOrNull;

@@ -862,6 +862,7 @@ class _OtpDialogState extends State<_OtpDialog> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: const Text('Xác nhận mở ô'),
+    scrollable: true,
     content: Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -875,7 +876,12 @@ class _OtpDialogState extends State<_OtpDialog> with WidgetsBindingObserver {
           ),
         ),
         const SizedBox(height: 16),
-        Text('Hạn sử dụng: ${dateText(widget.access['expiresAt'])}'),
+        if (expires != null)
+          Text(
+            expires!.isAfter(DateTime.now())
+                ? 'OTP còn ${(expires!.difference(DateTime.now()).inMilliseconds / 1000).ceil()} giây'
+                : 'OTP đã hết hạn. Đóng và yêu cầu mã mới.',
+          ),
         const SizedBox(height: 12),
         const Text(
           'Đứng cạnh đúng ô tủ trước khi nhập mã. Chờ tủ phản hồi sau khi xác nhận.',

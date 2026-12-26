@@ -1,3 +1,4 @@
+import 'direct_refund.dart';
 import 'inventory_history.dart';
 import 'dart:async';
 import 'preorder_support.dart';
@@ -133,25 +134,62 @@ class _CatalogPageState extends State<CatalogPage> {
 
   @override
   void dispose() {
+    _searchDelay?.cancel();
     overviewSearch.dispose();
     super.dispose();
   }
 
+  Timer? _searchDelay;
+  int _generation = 0;
+  bool _loadingMore = false;
+  bool _incomplete = false;
+
   Future<dynamic> loadOverview() async {
+    final generation = ++_generation;
+    _incomplete = false;
+    _loadingMore = false;
     final flowers = <Json>[];
-    var page = 1;
-    while (mounted) {
+    final seen = <(String, String)>{};
+    Future<bool> append(int page) async {
       final result = await widget.api.get('/api/shop/catalog?page=$page');
-      final rows = itemsOf(result);
-      flowers.addAll(
-        rows.where(
-          (row) =>
-              (widget.sellerId != null || !isCustomerFlowerSoldOut(row)) &&
-              (widget.sellerId == null || row['sellerId'] == widget.sellerId),
-        ),
-      );
-      if (result is! Map || result['hasMore'] != true || rows.isEmpty) break;
-      page++;
+      if (!mounted || generation != _generation) return false;
+      for (final row in itemsOf(result)) {
+        if (widget.sellerId == null
+            ? isCustomerFlowerSoldOut(row)
+            : row['sellerId'] != widget.sellerId) {
+          continue;
+        }
+        final product = row['productId'];
+        final kiosk = row['kioskId'];
+        if (product is String &&
+            kiosk is String &&
+            !seen.add((product, kiosk))) {
+          continue;
+        }
+        flowers.add(row);
+      }
+      return result is Map && result['hasMore'] == true;
+    }
+
+    Future<void> remaining() async {
+      var page = 2;
+      try {
+        while (await append(page++)) {
+          if (!mounted || generation != _generation) return;
+          setState(() {});
+        }
+      } catch (_) {
+        if (mounted && generation == _generation) _incomplete = true;
+      } finally {
+        if (mounted && generation == _generation) {
+          setState(() => _loadingMore = false);
+        }
+      }
+    }
+
+    if (await append(1) && mounted && generation == _generation) {
+      _loadingMore = true;
+      unawaited(remaining());
     }
     return {'items': flowers, 'hasMore': false};
   }
@@ -163,6 +201,7 @@ class _CatalogPageState extends State<CatalogPage> {
         filters = selected.filters;
         if (selected.clearSearch) {
           search = '';
+          _searchDelay?.cancel();
           overviewSearch.clear();
         }
         visibleFlowers = 6;
@@ -289,6 +328,12 @@ class _CatalogPageState extends State<CatalogPage> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (_loadingMore) const LinearProgressIndicator(),
+          if (_incomplete)
+            TextButton(
+              onPressed: () => _resourceKey.currentState?.reload(),
+              child: const Text('Chưa tải đủ mẫu hoa. Thử lại'),
+            ),
           if (widget.sellerId == null &&
               widget.initialSearch.isEmpty &&
               search.isEmpty) ...[
@@ -322,10 +367,16 @@ class _CatalogPageState extends State<CatalogPage> {
                             ),
                             isDense: true,
                           ),
-                          onChanged: (value) => setState(() {
-                            search = value.trim();
-                            visibleFlowers = 6;
-                          }),
+                          onChanged: (value) {
+                            _searchDelay?.cancel();
+                            _searchDelay = Timer(
+                              const Duration(milliseconds: 275),
+                              () => setState(() {
+                                search = value.trim();
+                                visibleFlowers = 6;
+                              }),
+                            );
+                          },
                         ),
                       ),
                     ),
@@ -900,6 +951,25 @@ class _OrderDetailState extends State<OrderDetail> {
       hint: widget.order['_mobilePage'] as int? ?? 1,
     );
     latestOrder = order;
+    final taskId = assignedTasks[assignmentKey];
+    if (taskId != null && !needsPreorderLoading(order)) {
+      assignedTasks.remove(assignmentKey);
+    } else if (taskId != null) {
+      try {
+        final task = objectOf(
+          await widget.api.get(
+            '/api/sellers/${widget.session.sellerId}/staff-tasks/$taskId',
+          ),
+        );
+        if (task['status'] == 'CANCELLED' &&
+            assignedTasks[assignmentKey] == taskId) {
+          assignedTasks.remove(assignmentKey);
+        }
+      } on ApiError {
+        // A failed refresh cannot prove the assignment was cancelled.
+      }
+      if (assignedTasks.containsKey(assignmentKey)) return order;
+    }
     if (needsPreorderLoading(order)) {
       try {
         final rows = itemsOf(
@@ -1156,7 +1226,9 @@ class _OrderDetailState extends State<OrderDetail> {
               label: const Text('Xác nhận đã nạp hoa'),
             ),
           ],
-          if (needsLoad && !canConfirmLoad) ...[
+          if (needsLoad && assignedTasks.containsKey(assignmentKey))
+            const Text('Đã giao nhân viên nạp hoa')
+          else if (needsLoad && !canConfirmLoad) ...[
             if (order['_kioskStatus'] != 'ONLINE')
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 8),
@@ -1170,7 +1242,10 @@ class _OrderDetailState extends State<OrderDetail> {
                 ),
               ),
             FilledButton(
-              onPressed: state.busy || order['_kioskStatus'] != 'ONLINE'
+              onPressed:
+                  state.busy ||
+                      pendingAssignment != null ||
+                      order['_kioskStatus'] != 'ONLINE'
                   ? null
                   : () => loadPreorder(state, order),
               child: Text(session == null ? 'Tự nạp hoa' : 'Yêu cầu mở ô lại'),
@@ -1204,7 +1279,9 @@ class _OrderDetailState extends State<OrderDetail> {
                         false)
                     ? 'Đã quá lịch nhận hoa. Cần kiểm tra với khách.'
                     : owner
-                    ? 'Hoa đã sẵn sàng tại tủ.'
+                    ? (canOtp && nextOtpAt == null
+                          ? 'Hoa đã sẵn sàng. Bấm Gửi mã nhận hoa để gửi OTP cho khách qua email.'
+                          : 'Hoa đã sẵn sàng tại tủ.')
                     : 'Hoa đã sẵn sàng tại tủ. Dùng mã OTP trong email để nhận.',
                 style: const TextStyle(
                   fontSize: 13,
@@ -1213,6 +1290,17 @@ class _OrderDetailState extends State<OrderDetail> {
                   color: Color(0xFF075985),
                 ),
               ),
+            ),
+          if (owner &&
+              order['orderStatus'] == 'COMPLETED' &&
+              order['orderId'] != null &&
+              widget.session.sellerId != null)
+            DirectRefund(
+              widget.api,
+              widget.session.sellerId!,
+              order['orderId'],
+              order['orderCode'] ?? order['orderId'],
+              key: ValueKey(order['orderId']),
             ),
           if (canOtp)
             FilledButton.icon(
@@ -1384,7 +1472,7 @@ class _OrderDetailState extends State<OrderDetail> {
                 label: const Text('Biên nhận và hỗ trợ'),
               ),
             ),
-          if (preorderCanCancel(order, owner) && !awaitingQuote)
+          if (!awaitingQuote && preorderCanCancel(order, owner))
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: OutlinedButton(
@@ -1522,6 +1610,7 @@ class _OrderDetailState extends State<OrderDetail> {
             slot['zone'] == 'PREORDER' &&
             slot['status'] == 'RENTED_EMPTY' &&
             slot['bouquetId'] == null &&
+            slot['inventoryTask'] == null &&
             slot['sensorReady'] == true,
       )
       .toList();
@@ -1546,6 +1635,18 @@ class _OrderDetailState extends State<OrderDetail> {
       SlotLayoutPage(widget.api, kioskId, rows),
     );
     return eligibleSlots(await widget.api.get(path), order);
+  }
+
+  Future<void> checkPreorderSlot(Json order, String selected) async {
+    final slots = await widget.api.get(
+      '/api/me/kiosks/${order['kioskId']}/slots',
+    );
+    if (!eligibleSlots(slots, order).any((slot) => slot['id'] == selected)) {
+      throw const ApiError(
+        409,
+        'Ô đã có việc hoặc không còn sẵn sàng. Hãy chọn ô khác.',
+      );
+    }
   }
 
   Future<void> loadPreorder(ResourceViewState state, Json order) => state.run(
@@ -1590,6 +1691,8 @@ class _OrderDetailState extends State<OrderDetail> {
       );
       if (form == null || !mounted) return;
       final slotId = form['slotId']!;
+      await checkPreorderSlot(order, slotId);
+      if (!mounted) return;
       selectedSlotId = slotId;
       final session = await openPreorderLoading(
         context,
@@ -1630,6 +1733,10 @@ class _OrderDetailState extends State<OrderDetail> {
     if (mounted) setState(() => loadingSession = null);
   });
 
+  // Remember successful assignments across detail screens in this API session.
+  static final _tasks = Expando<Map<String, String>>();
+  Map<String, String> get assignedTasks => _tasks[widget.api] ??= {};
+  String get assignmentKey => '$base/$id';
   Json? pendingAssignment;
   Future<void> assignPreorder(
     ResourceViewState state,
@@ -1676,10 +1783,16 @@ class _OrderDetailState extends State<OrderDetail> {
       )) {
         return;
       }
+      await checkPreorderSlot(order, form['slotId']!);
+      if (!mounted) return;
       pendingAssignment = {'id': const Uuid().v4(), ...form};
     }
     try {
-      await widget.api.post('$base/$id/assignment', pendingAssignment!);
+      final result = objectOf(
+        await widget.api.post('$base/$id/assignment', pendingAssignment!),
+      );
+      assignedTasks[assignmentKey] =
+          '${result['id'] ?? pendingAssignment!['id']}';
       pendingAssignment = null;
       if (mounted) message(context, 'Đã giao nhân viên nạp hoa.');
     } on ApiError catch (e) {

@@ -299,7 +299,7 @@ void main() {
     expect(find.text('Kiosk cũ'), findsNothing);
     await tester.tap(find.text('Lịch sử'));
     await tester.pumpAndSettle();
-    expect(find.text('Đã chấm dứt'), findsOneWidget);
+    expect(find.text('Đã hủy'), findsOneWidget);
     expect(find.text('Kiosk cũ'), findsOneWidget);
     expect(find.text('Kiosk HCM 12'), findsNothing);
     expect(tester.takeException(), isNull);

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'direct_refund.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -564,6 +565,10 @@ class _PaymentChannelPageState extends State<PaymentChannelPage>
               style: const TextStyle(fontSize: 12, color: Color(0xFF617568)),
             ),
           ],
+          if (widget.session.role == AppRole.seller &&
+              _sellerId != null &&
+              ['PAID', 'SUCCEEDED'].contains(status))
+            PaymentOrders(widget.api, _sellerId!, id, key: ValueKey(id)),
           if (status == 'PENDING') ...[
             const SizedBox(height: 10),
             OutlinedButton.icon(

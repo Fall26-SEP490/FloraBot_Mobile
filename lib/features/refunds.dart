@@ -294,7 +294,8 @@ class _SellerRefundDetailState extends State<SellerRefundDetail>
       setState(() {
         evidence = null;
         transferredAt = null;
-        notice = 'Đã gửi chứng từ. Chờ quản lý vận hành đối chiếu.';
+        notice =
+            'Đã ghi nhận chứng từ chuyển khoản. Kiểm tra trạng thái bên dưới.';
       });
       await resource.currentState?.reload();
     } catch (e) {
@@ -472,7 +473,7 @@ class _SellerRefundDetailState extends State<SellerRefundDetail>
                   switch (submission['status']) {
                     'PENDING_REVIEW' => 'Chờ đối chiếu',
                     'REJECTED' => 'Bị từ chối',
-                    'CONFIRMED' => 'Đã đối chiếu',
+                    'CONFIRMED' => 'Đã ghi nhận',
                     _ => statusText(submission['status']),
                   },
                   style: TextStyle(
