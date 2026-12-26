@@ -94,6 +94,7 @@ void main() {
         ],
         initialPrice: 10000,
         chooseTime: (_) async => null,
+        onSubmit: (_) async {},
         onChat: (context) => Navigator.push<void>(
           context,
           MaterialPageRoute(
@@ -330,15 +331,25 @@ void main() {
     addTearDown(api.dispose);
     await render(tester, OrderDetail(api, session(true), row));
     await tapModal(tester, find.text('Tự nạp hoa'));
+    final dialog = find.byType(Dialog);
+    expect(dialog, findsOneWidget);
+    final form = find.descendant(of: dialog, matching: find.byType(Form));
+    expect(
+      tester.getCenter(form).dy,
+      closeTo(
+        tester.view.physicalSize.height / tester.view.devicePixelRatio / 2,
+        1,
+      ),
+    );
     await tapModal(tester, find.byType(DropdownButtonFormField<String>).first);
     await tapModal(tester, find.text('S03').last);
     expect(find.text('Mã QR trên bó hoa'), findsNothing);
-    await tester.ensureVisible(find.text('Xác nhận'));
-    await tester.tap(find.text('Xác nhận'));
+    await tester.ensureVisible(find.text('Yêu cầu mở ô'));
+    await tester.tap(find.text('Yêu cầu mở ô'));
     await tester.pumpAndSettle();
     expect(posts, ['/api/me/preorders/request/loading-access']);
     expect(
-      find.text('Quyền nạp hoa đã hết hạn. Yêu cầu mã mở ô mới.'),
+      find.text('Lượt nạp đã hết hạn hoặc chưa được xác nhận.'),
       findsOneWidget,
     );
     await tester.pumpWidget(const SizedBox());
@@ -382,7 +393,10 @@ void main() {
     await tester.tap(find.byType(BackButton).last);
     await tester.pumpAndSettle();
     expect(paths, ['/api/member/preorders/request/payment-link']);
-    expect(find.text('Chờ thanh toán'), findsOneWidget);
+    expect(
+      find.widgetWithText(PreorderStatus, 'Chờ thanh toán'),
+      findsOneWidget,
+    );
     await tester.pumpWidget(const SizedBox());
   });
   test('action rules match web status, readiness and deadline', () {
@@ -436,6 +450,42 @@ void main() {
     );
   });
 
+  test('preorder stages follow web including store pickup and completion', () {
+    final row = {...sample(), 'ready': false, 'orderStatus': 'PAID'};
+    expect(
+      preorderProgressStep({...row, 'orderStatus': null, 'state': 'REQUESTED'}),
+      0,
+    );
+    expect(
+      preorderProgressStep({...row, 'orderStatus': null, 'state': 'QUOTED'}),
+      1,
+    );
+    expect(
+      preorderProgressStep({...row, 'orderStatus': 'AWAITING_PAYMENT'}),
+      1,
+    );
+    expect(preorderProgressStep(row), 2);
+    expect(preorderProgressStep({...row, 'ready': true}), 3);
+    expect(preorderProgressStep({...row, 'state': 'STORE_PICKUP_READY'}), 3);
+    expect(preorderProgressStep(sample()), 4);
+    expect(
+      preorderNeedsAttention({
+        ...row,
+        'state': 'RETRIEVAL_PENDING',
+      }, seller: true),
+      isFalse,
+    );
+    final elapsed = {
+      ...row,
+      'state': 'REQUESTED',
+      'orderStatus': null,
+      'pickupAt': '2000-01-01T00:00:00Z',
+    };
+    expect(preorderAppearance(elapsed).$1, 'Đã quá lịch nhận');
+    expect(preorderNeedsAttention(elapsed, seller: true), isFalse);
+    expect(preorderCanCancel(elapsed, true), isTrue);
+  });
+
   for (final width in [360.0, 800.0]) {
     testWidgets(
       'compact list and completed detail have correct actions at $width',
@@ -482,18 +532,15 @@ void main() {
   ) async {
     final row = {
       ...sample(),
-      'state': 'QUOTED',
+      'state': 'REQUESTED',
       'orderId': null,
       'orderStatus': null,
-      'quotedAccessories': [
-        {
-          'accessoryId': 'ribbon',
-          'quantity': 1,
-          'name': 'Nơ',
-          'lineTotal': 1000,
-        },
+      'quotedFlowerPrice': null,
+      'quotedPrice': null,
+      'quotedAccessories': [],
+      'requestedAccessories': [
+        {'accessoryId': 'ribbon', 'quantity': 1, 'name': 'Nơ'},
       ],
-      'quotedPrice': 11000,
     };
     Json? posted;
     final paths = <String>[];
@@ -517,6 +564,11 @@ void main() {
             },
           ]);
         }
+        if (r.url.path == '/api/me/products') {
+          return json([
+            {'id': 'product', 'price': 10000},
+          ]);
+        }
         return json({
           'items': [row],
           'hasMore': false,
@@ -525,7 +577,7 @@ void main() {
     );
     addTearDown(api.dispose);
     await render(tester, OrderDetail(api, session(true), row));
-    await tapModal(tester, find.text('Chỉnh sửa báo giá'));
+    await tapModal(tester, find.text('Báo giá'));
     expect(paths.any((p) => p.endsWith('/accessories?scope=ALL')), isTrue);
     await tester.enterText(find.byType(TextFormField).first, '20000');
     await tapModal(tester, find.text('Xem lại báo giá'));
@@ -539,6 +591,107 @@ void main() {
     ]);
     expect(posted?.containsKey('_total'), isFalse);
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'quote keeps its draft after rejection and shows saved status after retry',
+    (tester) async {
+      final row = {
+        ...sample(),
+        'state': 'REQUESTED',
+        'orderId': null,
+        'orderStatus': null,
+        'quoteVersion': 0,
+        'requestedAccessories': [],
+        'quotedAccessories': [],
+        'quotedPrice': null,
+        'quotedFlowerPrice': null,
+      };
+      var writes = 0;
+      final api = ApiClient(
+        Uri.parse('https://example.test'),
+        transport: MockClient((request) async {
+          if (request.method == 'POST') {
+            expect(
+              request.url.path,
+              '/api/sellers/shop/preorders/request/quote',
+            );
+            if (++writes == 1) {
+              return json({'detail': 'Báo giá chưa được lưu.'}, 409);
+            }
+            row.addAll({
+              'state': 'QUOTED',
+              'quoteVersion': 1,
+              'quotedPrice': 25000,
+            });
+            return json({'result': null});
+          }
+          if (request.url.path == '/api/me/products') {
+            return json([
+              {'id': 'product', 'price': 10000},
+            ]);
+          }
+          return json({
+            'items': [row],
+            'hasMore': false,
+          });
+        }),
+      );
+      addTearDown(api.dispose);
+      await render(tester, OrderDetail(api, session(true), row));
+      expect(find.text('Chờ shop báo giá'), findsOneWidget);
+      await tapModal(tester, find.text('Báo giá'));
+      await tester.enterText(find.byType(TextFormField).first, '25000');
+      await tapModal(tester, find.text('Xem lại báo giá'));
+      await tapModal(tester, find.text('Xác nhận'));
+      expect(find.text('Báo giá chưa được lưu.'), findsOneWidget);
+      expect(find.text('25000'), findsOneWidget);
+      await tapModal(tester, find.text('Xem lại báo giá'));
+      await tapModal(tester, find.text('Xác nhận'));
+      await tester.pumpAndSettle();
+      expect(find.text('Đã có báo giá'), findsOneWidget);
+      expect(find.text('Chờ khách xác nhận'), findsOneWidget);
+      expect(find.text('Chờ shop báo giá'), findsNothing);
+      expect(find.text('Báo giá'), findsNothing);
+      expect(find.text('Chỉnh sửa báo giá'), findsNothing);
+      expect(find.text('Từ chối yêu cầu'), findsNothing);
+      expect(find.text('Hủy đơn'), findsNothing);
+      expect(find.text('Nhắn khách'), findsOneWidget);
+      expect(writes, 2);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('customer detail refreshes when shop sends a quote', (
+    tester,
+  ) async {
+    final row = {
+      ...sample(),
+      'orderStatus': null,
+      'orderId': null,
+      'state': 'REQUESTED',
+    };
+    final api = ApiClient(
+      Uri.parse('https://example.test'),
+      transport: MockClient((request) async {
+        expect(request.url.path, '/api/member/preorders');
+        return json({
+          'items': [row],
+          'hasMore': false,
+        });
+      }),
+    );
+    addTearDown(api.dispose);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await render(tester, OrderDetail(api, session(false), row));
+    expect(find.text('Chờ shop báo giá'), findsOneWidget);
+    row['state'] = 'QUOTED';
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text('Đã có báo giá'), findsOneWidget);
+    expect(find.text('Chấp nhận báo giá'), findsOneWidget);
+    expect(find.text('Hủy đơn'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -602,12 +755,46 @@ void main() {
     expect(posts, ['/api/me/preorders/request/pickup-otp']);
     expect(
       tester
-          .widget<OutlinedButton>(
-            find.widgetWithText(OutlinedButton, 'Chờ trước khi gửi lại mã'),
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Chờ trước khi gửi lại mã'),
           )
           .onPressed,
       isNull,
     );
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('seller detail updates when staff confirms the load elsewhere', (
+    tester,
+  ) async {
+    var ready = false;
+    Json order() => {...sample(), 'orderStatus': 'PAID', 'ready': ready};
+    final api = ApiClient(
+      Uri.parse('https://example.test'),
+      transport: MockClient((r) async {
+        expect(r.method, 'GET');
+        if (r.url.path.endsWith('/kiosks')) {
+          return json([
+            {'id': 'kiosk', 'status': 'ONLINE'},
+          ]);
+        }
+        return json({
+          'items': [order()],
+          'hasMore': false,
+        });
+      }),
+    );
+    addTearDown(api.dispose);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await render(tester, OrderDetail(api, session(true), order()));
+    expect(find.text('Tự nạp hoa'), findsOneWidget);
+    expect(find.text('Gửi mã nhận hoa'), findsNothing);
+
+    ready = true;
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text('Tự nạp hoa'), findsNothing);
+    expect(find.text('Gửi mã nhận hoa'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -636,6 +823,15 @@ void main() {
                 return json({
                   'id': 'access',
                   'requiresCode': requiresCode,
+                  'expiresAt': DateTime.now()
+                      .add(const Duration(minutes: 5))
+                      .toUtc()
+                      .toIso8601String(),
+                });
+              }
+              if (r.url.path.endsWith('/confirm')) {
+                return json({
+                  'status': 'ACCEPTED',
                   'expiresAt': DateTime.now()
                       .add(const Duration(minutes: 5))
                       .toUtc()
@@ -673,7 +869,7 @@ void main() {
         expect(find.text('S04'), findsNothing);
         await tapModal(tester, find.text('S03').last);
         expect(find.text('Mã QR trên bó hoa'), findsNothing);
-        await tapModal(tester, find.text('Xác nhận'));
+        await tapModal(tester, find.text('Yêu cầu mở ô'));
         if (requiresCode) {
           expect(find.text('Mã OTP 6 số'), findsOneWidget);
           await tester.enterText(find.byType(TextField), '123456');
@@ -685,13 +881,14 @@ void main() {
           '/api/me/preorders/request/loading-access',
           if (requiresCode) '/api/me/maintenance-access/access/confirm',
         ]);
-        await tapModal(tester, find.text('Tự nạp hoa'));
-        await tapModal(tester, find.text('Xác nhận'));
+        expect(find.text('Gửi mã nhận hoa'), findsNothing);
+        await tapModal(tester, find.text('Xác nhận đã nạp hoa'));
         expect(find.text('Xác nhận nạp hoa?'), findsOneWidget);
         await tester.tap(find.text('Xác nhận'));
         await tester.pumpAndSettle();
         expect(fulfilled, {'slotId': 'slot', 'loadingAccessId': 'access'});
-        expect(find.text('Sẵn sàng nhận'), findsOneWidget);
+        expect(find.text('Hoa đã sẵn sàng tại tủ'), findsOneWidget);
+        expect(find.text('Gửi mã nhận hoa'), findsOneWidget);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());
       },
@@ -770,13 +967,14 @@ void main() {
       addTearDown(api.dispose);
       await render(tester, OrdersPage(api, session(false)));
 
-      // Customer sees "Đang chuẩn bị" (not seller jargon "Cần nạp hoa")
-      expect(find.text('Đang chuẩn bị'), findsOneWidget);
-      expect(find.text('Cần nạp hoa'), findsNothing);
+      expect(find.text('Shop đang chuẩn bị'), findsOneWidget);
       expect(find.text('2 đơn'), findsOneWidget);
-      expect(find.text('Đã báo giá'), findsOneWidget);
+      expect(find.text('Đã có báo giá'), findsOneWidget);
       // Status text aligns to the right side of the card (matching seller cards)
-      expect(tester.getTopRight(find.text('Đã báo giá')).dx, greaterThan(300));
+      expect(
+        tester.getTopRight(find.text('Đã có báo giá')).dx,
+        greaterThan(300),
+      );
 
       // Filter chip "Cần xử lý (1)" isolates quoted order
       await tester.tap(find.text('Cần xử lý (1)'));

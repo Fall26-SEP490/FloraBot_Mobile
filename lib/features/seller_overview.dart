@@ -8,23 +8,11 @@ import '../ui/workspace_style.dart';
 import 'account.dart';
 import 'inventory.dart';
 import 'orders.dart';
+import 'preorder_support.dart';
 import 'payment_channel.dart';
 
-bool sellerOrderNeedsAction(Json order) {
-  final status = order['orderStatus'] ?? order['state'];
-  if ([
-        'COMPLETED',
-        'CANCELLED',
-        'EXPIRED',
-        'REFUNDED',
-        'REJECTED',
-      ].contains(status) ||
-      order['state'] == 'REJECTED') {
-    return false;
-  }
-  return (order['orderStatus'] == null && order['state'] == 'REQUESTED') ||
-      (order['orderStatus'] == 'PAID' && order['ready'] != true);
-}
+bool sellerOrderNeedsAction(Json order) =>
+    preorderNeedsAttention(order, seller: true);
 
 class SellerOverviewPage extends StatefulWidget {
   const SellerOverviewPage(this.api, this.session, this.navigate, {super.key});
@@ -418,11 +406,15 @@ class _SellerOverviewPageState extends State<SellerOverviewPage> {
                   for (final order in rows)
                     _OrderSummary(
                       order: order,
-                      onTap: () => showPage(
-                        context,
-                        'Chi tiết đơn',
-                        OrderDetail(widget.api, widget.session, order),
-                      ),
+                      onTap: () async {
+                        await Navigator.of(context).push<void>(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                OrderDetail(widget.api, widget.session, order),
+                          ),
+                        );
+                        if (mounted) await refresh();
+                      },
                     ),
                   if (page['hasMore'] == true)
                     const Text(
@@ -505,31 +497,6 @@ class _OrderSummary extends StatelessWidget {
   final Json order;
   final VoidCallback onTap;
 
-  (String, Color) get state {
-    final status = order['orderStatus'] ?? order['state'];
-    if ([
-      'CANCELLED',
-      'EXPIRED',
-      'REJECTED',
-      'DISPENSE_FAILED',
-    ].contains(status)) {
-      return (statusText(status), const Color(0xFFB42318));
-    }
-    if (status == 'COMPLETED' || status == 'REFUNDED') {
-      return (statusText(status), forest);
-    }
-    if (status == 'PAID') {
-      return (
-        order['ready'] == true ? 'Chờ khách nhận' : 'Cần nạp hoa',
-        const Color(0xFF075985),
-      );
-    }
-    if (status == 'REQUESTED') {
-      return ('Cần báo giá', const Color(0xFF925B0A));
-    }
-    return (statusText(status), const Color(0xFF925B0A));
-  }
-
   Widget detail(IconData icon, String text) => Row(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
@@ -553,7 +520,7 @@ class _OrderSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (label, color) = state;
+    final (label, color) = preorderAppearance(order);
     final id = '${order['id'] ?? ''}';
     final code = valueOf(
       order,
@@ -622,7 +589,7 @@ class _OrderSummary extends StatelessWidget {
               const SizedBox(height: 5),
               detail(
                 Icons.schedule_outlined,
-                'Nhận: ${dateText(order['pickupAt'])}',
+                'Nhận: ${preorderTimeText(order['pickupAt'])}',
               ),
             ],
           ),

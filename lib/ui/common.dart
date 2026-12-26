@@ -551,12 +551,25 @@ Future<Map<String, String>?> askForm(
   List<InputSpec> fields, {
   String submitLabel = 'Xác nhận',
   String? description,
-}) => showModalBottomSheet<Map<String, String>>(
-  context: context,
-  isScrollControlled: true,
-  useSafeArea: true,
-  builder: (_) => _InputSheet(title, fields, submitLabel, description),
-);
+  bool centered = false,
+}) {
+  if (centered) {
+    return showDialog<Map<String, String>>(
+      context: context,
+      builder: (_) => Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: _InputSheet(title, fields, submitLabel, description),
+      ),
+    );
+  }
+  return showModalBottomSheet<Map<String, String>>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (_) => _InputSheet(title, fields, submitLabel, description),
+  );
+}
 
 class _InputSheet extends StatefulWidget {
   const _InputSheet(

@@ -66,7 +66,11 @@ void main() {
       expect(sellerOrderNeedsAction({'state': 'REQUESTED'}), isTrue);
       expect(sellerOrderNeedsAction({'state': 'QUOTED'}), isFalse);
       expect(
-        sellerOrderNeedsAction({'orderStatus': 'PAID', 'ready': false}),
+        sellerOrderNeedsAction({
+          'state': 'ORDERED',
+          'orderStatus': 'PAID',
+          'ready': false,
+        }),
         isTrue,
       );
       expect(
@@ -114,6 +118,7 @@ void main() {
                       ? {
                           'id': 'paid-order',
                           'productName': 'Bó hoa cần nạp',
+                          'state': 'ORDERED',
                           'orderStatus': 'PAID',
                           'ready': false,
                           'orderCode': 'FB-2',
@@ -198,8 +203,16 @@ void main() {
         await tester.pumpAndSettle();
         expect(calls.any((url) => url.endsWith('/preorders?page=2')), isTrue);
         await tester.scrollUntilVisible(find.text('Bó hoa cần nạp'), 300);
-        expect(find.textContaining('Cần nạp hoa'), findsOneWidget);
+        expect(find.text('Shop đang chuẩn bị'), findsOneWidget);
         expect(find.text('Hoa đã nhận'), findsNothing);
+        await tester.tap(find.text('Bó hoa cần nạp'));
+        await tester.pumpAndSettle();
+        expect(find.text('Chi tiết đơn đặt trước'), findsOneWidget);
+        expect(find.byType(AppBar), findsOneWidget);
+        expect(find.byType(BackButton), findsOneWidget);
+        await tester.tap(find.byType(BackButton));
+        await tester.pumpAndSettle();
+        expect(find.text('Đơn cần theo dõi'), findsOneWidget);
         await tester.ensureVisible(find.text('Tất cả đơn'));
         await tester.tap(find.text('Tất cả đơn'));
         expect(destination, 2);

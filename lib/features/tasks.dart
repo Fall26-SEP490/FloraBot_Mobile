@@ -11,7 +11,8 @@ import 'installation_esp32.dart';
 import 'seller_tasks.dart';
 import 'task_support.dart';
 import 'staff_stock.dart';
-import 'preorder_support.dart' show normalizeOrderQuery;
+import 'preorder_support.dart'
+    show normalizeOrderQuery, openPreorderLoading, PreorderLoadingSession;
 
 const _technicianTaskStatusLabels = {
   'ASSIGNED': 'Cần bắt đầu',
@@ -268,7 +269,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
   }
 
   bool showAllHistory = false;
-  final loadingAccess = <String, String>{};
+  final loadingAccess = <String, PreorderLoadingSession>{};
   String get id => widget.task['id'] as String;
   bool get owner => widget.session.role == AppRole.seller;
   bool get qualityTask => widget.task['workType'] == 'FLOWER_QUALITY';
@@ -410,6 +411,9 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
               _ => 'Chưa xác định',
             };
             final options = data['preorders'] as Json?;
+            final assignedPreorders = itemsOf(
+              options?['preorders'] ?? const [],
+            );
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -558,8 +562,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                       warning: true,
                     ),
                 ],
-                if (options != null &&
-                    (options['preorders'] as List? ?? []).isNotEmpty) ...[
+                if (assignedPreorders.isNotEmpty) ...[
                   const Divider(height: 32),
                   const Text(
                     'Nạp hoa cho đơn đặt trước',
@@ -571,15 +574,11 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                   ),
                   const SizedBox(height: 12),
                   ...() {
-                    final preorders = (options['preorders'] as List? ?? [])
-                        .map(objectOf)
-                        .toList();
-                    final validSlots = (options['slots'] as List? ?? [])
-                        .map(objectOf)
-                        .where((s) => s['zone'] == 'PREORDER')
-                        .toList();
-                    final assignedOrder = preorders.length == 1
-                        ? preorders.first
+                    final validSlots = itemsOf(
+                      options?['slots'] ?? const [],
+                    ).where((s) => s['zone'] == 'PREORDER').toList();
+                    final assignedOrder = assignedPreorders.length == 1
+                        ? assignedPreorders.first
                         : null;
                     final assignedSlot = validSlots.length == 1
                         ? validSlots.first
@@ -609,7 +608,11 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                     final accessoryText = accessories.isEmpty
                         ? ''
                         : '\nPhụ kiện kèm theo: ${accessories.map((a) => '${valueOf(a, 'name')} x${a['quantity'] ?? 1}').join(', ')}';
-                    final hasAccess = loadingAccess.containsKey(requestId);
+                    final session = loadingAccess[requestId];
+                    final canConfirm =
+                        session != null &&
+                        session.slotId == assignedSlot['id'] &&
+                        session.expiresAt.isAfter(DateTime.now());
                     return [
                       RecordCard(
                         title:
@@ -623,33 +626,38 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                         )
                       else ...[
                         const SizedBox(height: 10),
-                        OutlinedButton.icon(
-                          onPressed: state.busy
-                              ? null
-                              : () => staffPreorderOpen(
-                                  state,
-                                  assignedOrder,
-                                  assignedSlot,
-                                ),
-                          icon: const Icon(Icons.lock_open_outlined),
-                          label: Text(
-                            hasAccess
-                                ? 'Lấy lại mã mở ô $slotCode'
-                                : 'Mở ô $slotCode để nạp hoa',
+                        if (canConfirm) ...[
+                          InfoBox(
+                            'Đặt hoa và phụ kiện vào ô $slotCode, đóng cửa rồi xác nhận.',
                           ),
-                        ),
-                        const SizedBox(height: 8),
-                        FilledButton.icon(
-                          onPressed: state.busy
-                              ? null
-                              : () => staffPreorderFulfill(
-                                  state,
-                                  assignedOrder,
-                                  assignedSlot,
-                                ),
-                          icon: const Icon(Icons.check_circle_outline),
-                          label: Text('Xác nhận đã nạp vào ô $slotCode'),
-                        ),
+                          const SizedBox(height: 8),
+                          FilledButton.icon(
+                            onPressed: state.busy
+                                ? null
+                                : () => staffPreorderFulfill(
+                                    state,
+                                    requestId,
+                                    session,
+                                  ),
+                            icon: const Icon(Icons.check_circle_outline),
+                            label: Text('Xác nhận đã nạp vào ô $slotCode'),
+                          ),
+                        ] else
+                          FilledButton.icon(
+                            onPressed: state.busy
+                                ? null
+                                : () => staffPreorderOpen(
+                                    state,
+                                    requestId,
+                                    '${assignedSlot['id']}',
+                                  ),
+                            icon: const Icon(Icons.lock_open_outlined),
+                            label: Text(
+                              session == null
+                                  ? 'Mở ô $slotCode để nạp hoa'
+                                  : 'Yêu cầu mở lại ô $slotCode',
+                            ),
+                          ),
                       ],
                     ];
                   }(),
@@ -811,63 +819,38 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
 
   Future<void> staffPreorderOpen(
     ResourceViewState state,
-    Json order,
-    Json slot,
+    String requestId,
+    String slotId,
   ) => state.run(() async {
-    final request = order['requestId'] as String;
-    final slotId = '${slot['id']}';
-    final base = '/api/staff/tasks/$id/preorders/$request';
-    final result = objectOf(
-      await widget.api.post('$base/loading-access', {'slotId': slotId}),
+    final session = await openPreorderLoading(
+      context,
+      widget.api,
+      '/api/staff/tasks/$id/preorders/$requestId/loading-access',
+      slotId,
     );
-    if (mounted) {
-      final confirmed = result['requiresCode'] == false
-          ? result
-          : await showAccessCode(context, {
-              ...result,
-              'message': 'OTP đã gửi đến email của tài khoản nạp hoa.',
-            }, api: widget.api);
-      if (confirmed != null) {
-        setState(() => loadingAccess[request] = '${result['id']}');
-      }
+    if (mounted && session != null) {
+      setState(() => loadingAccess[requestId] = session);
     }
   });
 
   Future<void> staffPreorderFulfill(
     ResourceViewState state,
-    Json order,
-    Json slot,
+    String requestId,
+    PreorderLoadingSession session,
   ) => state.run(() async {
-    final request = order['requestId'] as String;
-    final slotId = '${slot['id']}';
-    final base = '/api/staff/tasks/$id/preorders/$request';
-    var accessId = loadingAccess[request];
-    if (accessId == null) {
-      final recovered = objectOf(
-        await widget.api.post('$base/loading-access', {'slotId': slotId}),
-      );
-      accessId = '${recovered['id']}';
-      if (mounted) {
-        setState(() => loadingAccess[request] = accessId!);
-      } else {
-        loadingAccess[request] = accessId;
-      }
-      if (recovered['requiresCode'] != false) {
-        throw const ApiError(
-          409,
-          'Đã gửi quyền nạp mới qua email. Hoàn thành nạp tại kiosk trước khi xác nhận lại.',
-        );
-      }
+    if (!session.expiresAt.isAfter(DateTime.now())) {
+      throw const ApiError(409, 'Quyền nạp đã hết hạn. Yêu cầu mã mở ô mới.');
     }
-    await widget.api.post('$base/fulfill', {
-      'slotId': slotId,
-      'loadingAccessId': accessId,
+    await widget.api.post('/api/staff/tasks/$id/preorders/$requestId/fulfill', {
+      'slotId': session.slotId,
+      'loadingAccessId': session.id,
     });
     if (mounted) {
-      setState(() => loadingAccess.remove(request));
-      message(context, 'Máy chủ đã xác nhận kết quả nạp.');
-    } else {
-      loadingAccess.remove(request);
+      setState(() => loadingAccess.remove(requestId));
+      message(
+        context,
+        'Đã xác nhận nạp hoa. Chủ shop có thể gửi mã nhận hoa cho khách.',
+      );
     }
   });
 }

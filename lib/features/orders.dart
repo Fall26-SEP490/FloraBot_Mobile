@@ -23,18 +23,23 @@ import 'customer_preorder_form.dart';
 Future<DateTime?> choosePickup(
   BuildContext context, {
   DateTime? initial,
+  required DateTime Function() now,
 }) async {
-  final now = DateTime.now();
-  final earliest = now.add(quoteMinLead);
-  final latest = now.add(quoteMaxLead);
+  const vietnamOffset = Duration(hours: 7);
+  final localNow = now().toUtc().add(vietnamOffset);
+  final earliest = localNow.add(quoteMinLead);
+  final latest = localNow.add(quoteMaxLead);
+  final localInitial = initial?.toUtc().add(vietnamOffset);
   final start =
-      initial != null && initial.isAfter(earliest) && initial.isBefore(latest)
-      ? initial
-      : now.add(const Duration(hours: 2));
+      localInitial != null &&
+          localInitial.isAfter(earliest) &&
+          localInitial.isBefore(latest)
+      ? localInitial
+      : localNow.add(const Duration(hours: 2));
   final day = await showDatePicker(
     context: context,
     initialDate: start,
-    firstDate: DateTime(now.year, now.month, now.day),
+    firstDate: localNow,
     lastDate: latest,
   );
   if (day == null || !context.mounted) return null;
@@ -43,8 +48,14 @@ Future<DateTime?> choosePickup(
     initialTime: TimeOfDay.fromDateTime(start),
   );
   if (time == null) return null;
-  final result = DateTime(day.year, day.month, day.day, time.hour, time.minute);
-  final error = quotePickupError(result);
+  final result = DateTime.utc(
+    day.year,
+    day.month,
+    day.day,
+    time.hour,
+    time.minute,
+  ).subtract(vietnamOffset);
+  final error = quotePickupError(result, now: now());
   if (error != null) throw ApiError(400, error);
   return result;
 }
@@ -542,7 +553,8 @@ class _OrdersPageState extends State<OrdersPage> {
     ].contains(preorderState(row)),
     'COMPLETED' => ['COMPLETED', 'REFUNDED'].contains(preorderState(row)),
     'CANCELLED' =>
-      ['CANCELLED', 'REJECTED', 'EXPIRED'].contains(preorderState(row)) ||
+      preorderRequestElapsed(row) ||
+          ['CANCELLED', 'REJECTED', 'EXPIRED'].contains(preorderState(row)) ||
           (row['orderStatus'] == null &&
               row['state'] == 'QUOTED' &&
               preorderQuoteExpired(row)),
@@ -829,14 +841,18 @@ class OrderDetail extends StatefulWidget {
 }
 
 class _OrderDetailState extends State<OrderDetail> {
-  String? loadingId, loadingSlotId;
+  final resourceKey = GlobalKey<ResourceViewState>();
+  PreorderLoadingSession? loadingSession;
+  String? loadingSlotCode;
+  String? selectedSlotId;
+  Json? latestOrder;
   bool get owner => widget.session.role == AppRole.seller;
   String get id => '${widget.order['id']}';
   String get base => owner
       ? '/api/sellers/${widget.session.sellerId}/preorders'
       : '/api/member/preorders';
-  DateTime? loadingExpiresAt;
   Timer? clock;
+  Timer? poll;
   DateTime? nextOtpAt;
   @override
   void initState() {
@@ -844,11 +860,35 @@ class _OrderDetailState extends State<OrderDetail> {
     clock = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
     });
+    poll = Timer.periodic(const Duration(seconds: 5), (timer) {
+      final state = resourceKey.currentState;
+      final order = latestOrder;
+      if (!mounted ||
+          state == null ||
+          state.busy ||
+          order == null ||
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+          !(ModalRoute.of(context)?.isCurrent ?? false) ||
+          preorderClosed(order)) {
+        return;
+      }
+      if (timer.tick % 3 == 0 ||
+          const {
+            'REQUESTED',
+            'QUOTED',
+            'AWAITING_PAYMENT',
+            'DISPENSING',
+          }.contains(preorderState(order)) ||
+          needsPreorderLoading(order)) {
+        unawaited(state.reload(background: true));
+      }
+    });
   }
 
   @override
   void dispose() {
     clock?.cancel();
+    poll?.cancel();
     super.dispose();
   }
 
@@ -859,7 +899,8 @@ class _OrderDetailState extends State<OrderDetail> {
       id,
       hint: widget.order['_mobilePage'] as int? ?? 1,
     );
-    if (owner && order['orderStatus'] == 'PAID' && order['ready'] != true) {
+    latestOrder = order;
+    if (needsPreorderLoading(order)) {
       try {
         final rows = itemsOf(
           await widget.api.get(
@@ -879,8 +920,18 @@ class _OrderDetailState extends State<OrderDetail> {
     return order;
   }
 
+  bool needsPreorderLoading(Json order) =>
+      owner &&
+      order['kind'] == 'CUSTOM' &&
+      order['state'] == 'ORDERED' &&
+      order['orderStatus'] == 'PAID' &&
+      order['ready'] != true &&
+      (DateTime.tryParse('${order['pickupBefore']}')?.isAfter(DateTime.now()) ??
+          false);
+
   @override
   Widget build(BuildContext context) => ResourceView(
+    key: resourceKey,
     title: 'Chi tiết đơn đặt trước',
     load: load,
     builder: (context, data, state) {
@@ -888,13 +939,13 @@ class _OrderDetailState extends State<OrderDetail> {
       final status = preorderState(order);
       final awaitingQuote =
           owner &&
-          ['REQUESTED', 'QUOTED'].contains(order['state']) &&
+          !preorderRequestElapsed(order) &&
+          order['state'] == 'REQUESTED' &&
           order['orderId'] == null;
-      final needsLoad =
-          owner &&
-          order['kind'] == 'CUSTOM' &&
-          status == 'PAID' &&
-          order['ready'] != true;
+      final needsLoad = needsPreorderLoading(order);
+      final session = loadingSession;
+      final canConfirmLoad =
+          session != null && session.expiresAt.isAfter(DateTime.now());
       final canOtp = owner && preorderCanSendOtp(order);
       final otpCooling = nextOtpAt?.isAfter(DateTime.now()) ?? false;
       return Column(
@@ -919,7 +970,7 @@ class _OrderDetailState extends State<OrderDetail> {
                   const SizedBox(width: 10),
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 140),
-                    child: PreorderStatus(order, seller: owner),
+                    child: PreorderStatus(order),
                   ),
                 ],
               ),
@@ -933,7 +984,12 @@ class _OrderDetailState extends State<OrderDetail> {
                   color: forest,
                 ),
               ),
-              PreorderStepper(order),
+              PreorderStepper(order, seller: owner),
+              if (preorderRequestElapsed(order))
+                const InfoBox(
+                  'Lịch nhận đã qua. Liên hệ để thống nhất lịch mới.',
+                  warning: true,
+                ),
               const SizedBox(height: 12),
               if (status == 'STORE_PICKUP_READY') ...[
                 InventoryField(
@@ -943,7 +999,7 @@ class _OrderDetailState extends State<OrderDetail> {
                 InventoryField('Giờ nhận', valueOf(order, 'storePickupHours')),
                 InventoryField(
                   'Nhận trước',
-                  dateText(order['storePickupBefore']),
+                  preorderTimeText(order['storePickupBefore']),
                 ),
                 if (!owner && order['storePickupCode'] != null)
                   InventoryField(
@@ -961,16 +1017,25 @@ class _OrderDetailState extends State<OrderDetail> {
                   valueOf(order, 'storePickupAddress'),
                 )
               else ...[
-                InventoryField('Lịch nhận', dateText(order['pickupAt'])),
+                InventoryField(
+                  'Lịch nhận',
+                  preorderTimeText(order['pickupAt']),
+                ),
                 if (order['pickupBefore'] != null)
-                  InventoryField('Nhận trước', dateText(order['pickupBefore'])),
+                  InventoryField(
+                    'Nhận trước',
+                    preorderTimeText(order['pickupBefore']),
+                  ),
               ],
               if (order['payBefore'] != null && status == 'AWAITING_PAYMENT')
-                InventoryField('Hạn trả tiền', dateText(order['payBefore'])),
+                InventoryField(
+                  'Hạn trả tiền',
+                  preorderTimeText(order['payBefore']),
+                ),
               if (order['quoteExpiresAt'] != null && order['state'] == 'QUOTED')
                 InventoryField(
                   'Hạn báo giá',
-                  dateText(order['quoteExpiresAt']),
+                  preorderTimeText(order['quoteExpiresAt']),
                 ),
               PreorderPackingList(order),
             ],
@@ -1076,9 +1141,7 @@ class _OrderDetailState extends State<OrderDetail> {
           if (awaitingQuote) ...[
             FilledButton(
               onPressed: state.busy ? null : () => quote(state, order),
-              child: Text(
-                order['state'] == 'QUOTED' ? 'Chỉnh sửa báo giá' : 'Báo giá',
-              ),
+              child: const Text('Báo giá'),
             ),
             const SizedBox(height: 8),
             OutlinedButton(
@@ -1096,7 +1159,20 @@ class _OrderDetailState extends State<OrderDetail> {
               ),
             ),
           ],
-          if (needsLoad) ...[
+          if (needsLoad && canConfirmLoad) ...[
+            InfoBox(
+              'Đặt hoa và phụ kiện vào ô $loadingSlotCode, đóng cửa rồi xác nhận.',
+            ),
+            const SizedBox(height: 8),
+            FilledButton.icon(
+              onPressed: state.busy
+                  ? null
+                  : () => confirmPreorderLoading(state, session),
+              icon: const Icon(Icons.check_circle_outline),
+              label: const Text('Xác nhận đã nạp hoa'),
+            ),
+          ],
+          if (needsLoad && !canConfirmLoad) ...[
             if (order['_kioskStatus'] != 'ONLINE')
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 8),
@@ -1113,7 +1189,7 @@ class _OrderDetailState extends State<OrderDetail> {
               onPressed: state.busy || order['_kioskStatus'] != 'ONLINE'
                   ? null
                   : () => loadPreorder(state, order),
-              child: const Text('Tự nạp hoa'),
+              child: Text(session == null ? 'Tự nạp hoa' : 'Yêu cầu mở ô lại'),
             ),
             const SizedBox(height: 8),
             OutlinedButton(
@@ -1155,7 +1231,7 @@ class _OrderDetailState extends State<OrderDetail> {
               ),
             ),
           if (canOtp)
-            OutlinedButton.icon(
+            FilledButton.icon(
               onPressed: state.busy || otpCooling
                   ? null
                   : () => state.run(() async {
@@ -1196,6 +1272,7 @@ class _OrderDetailState extends State<OrderDetail> {
           if (!owner &&
               order['state'] == 'QUOTED' &&
               order['orderId'] == null &&
+              (order['quotedPrice'] as num? ?? 0) > 0 &&
               !preorderQuoteExpired(order))
             FilledButton(
               onPressed: state.busy
@@ -1204,7 +1281,7 @@ class _OrderDetailState extends State<OrderDetail> {
                       if (!await confirm(
                         context,
                         'Chấp nhận báo giá?',
-                        '${money(order['quotedPrice'])}\nLịch nhận: ${dateText(order['pickupAt'])}\n${order['quoteNote'] ?? ''}',
+                        '${money(order['quotedPrice'])}\nLịch nhận: ${preorderTimeText(order['pickupAt'])}\n${order['quoteNote'] ?? ''}',
                       )) {
                         return;
                       }
@@ -1217,7 +1294,16 @@ class _OrderDetailState extends State<OrderDetail> {
                     }),
               child: const Text('Chấp nhận báo giá'),
             ),
-          if (!owner && status == 'AWAITING_PAYMENT')
+          if (!owner &&
+              status == 'AWAITING_PAYMENT' &&
+              preorderPaymentExpired(order))
+            const InfoBox(
+              'Đã quá hạn thanh toán. Đang kiểm tra trạng thái đơn.',
+              warning: true,
+            ),
+          if (!owner &&
+              status == 'AWAITING_PAYMENT' &&
+              !preorderPaymentExpired(order))
             FilledButton.icon(
               onPressed: state.busy
                   ? null
@@ -1361,83 +1447,105 @@ class _OrderDetailState extends State<OrderDetail> {
     ResourceViewState state,
     Json order, {
     bool reject = false,
-  }) => state.run(() async {
-    if (reject) {
-      final form = await askForm(context, 'Từ chối yêu cầu', [
-        const InputSpec('note', 'Lý do từ chối', minLength: 5, lines: 3),
-      ]);
-      if (form == null || !mounted) return;
-      if (form['note']!.trim().length > 1000) {
-        throw const ApiError(400, 'Lý do tối đa 1.000 ký tự.');
+  }) async {
+    var sent = false;
+    await state.run(() async {
+      if (reject) {
+        final form = await askForm(context, 'Từ chối yêu cầu', [
+          const InputSpec('note', 'Lý do từ chối', minLength: 5, lines: 3),
+        ]);
+        if (form == null || !mounted) return;
+        if (form['note']!.trim().length > 1000) {
+          throw const ApiError(400, 'Lý do tối đa 1.000 ký tự.');
+        }
+        if (!await confirm(context, 'Từ chối đơn này?', form['note']!)) return;
+        await widget.api.post('$base/$id/quote', {
+          'price': 0,
+          'pickupAt': order['pickupAt'],
+          'note': form['note']!.trim(),
+          'reject': true,
+        });
+        return;
       }
-      if (!await confirm(context, 'Từ chối đơn này?', form['note']!)) return;
-      await widget.api.post('$base/$id/quote', {
-        'price': 0,
-        'pickupAt': order['pickupAt'],
-        'note': form['note']!.trim(),
-        'reject': true,
-      });
-      return;
-    }
-    final requested = itemsOf(order['requestedAccessories'] ?? []);
-    final catalog = requested.isEmpty
-        ? <Json>[]
-        : itemsOf(
-            await widget.api.get(
-              '/api/sellers/${widget.session.sellerId}/accessories?scope=ALL',
-            ),
-          );
-    dynamic initialPrice = order['quotedFlowerPrice'] ?? order['quotedPrice'];
-    if (initialPrice == null) {
-      final products = itemsOf(await widget.api.get('/api/me/products'));
-      initialPrice = products
-          .where((p) => p['id'] == order['productId'])
-          .firstOrNull?['price'];
-    }
-    if (!mounted) return;
-    final body = await showModalBottomSheet<Json>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      backgroundColor: paper,
-      builder: (_) => PreorderQuoteEditor(
-        order: order,
-        catalog: catalog,
-        initialPrice: initialPrice,
-        chooseTime: (initial) => choosePickup(context, initial: initial),
-        onChat: (editorContext) async {
-          final chat = objectOf(await widget.api.post('$base/$id/chat/open'));
-          if (!editorContext.mounted) return;
-          await Navigator.push(
-            editorContext,
-            MaterialPageRoute<void>(
-              builder: (_) => ChatThread(
-                widget.api,
-                valueOf(chat, 'id'),
-                false,
-                valueOf(chat, 'otherPartyName', 'Khách hàng'),
+      final requested = itemsOf(order['requestedAccessories'] ?? []);
+      final catalog = requested.isEmpty
+          ? <Json>[]
+          : itemsOf(
+              await widget.api.get(
+                '/api/sellers/${widget.session.sellerId}/accessories?scope=ALL',
               ),
+            );
+      dynamic initialPrice = order['quotedFlowerPrice'] ?? order['quotedPrice'];
+      if (initialPrice == null) {
+        final products = itemsOf(await widget.api.get('/api/me/products'));
+        initialPrice = products
+            .where((p) => p['id'] == order['productId'])
+            .firstOrNull?['price'];
+      }
+      if (!mounted) return;
+      sent =
+          await showModalBottomSheet<bool>(
+            context: context,
+            isScrollControlled: true,
+            useSafeArea: true,
+            isDismissible: false,
+            enableDrag: false,
+            backgroundColor: paper,
+            builder: (_) => PreorderQuoteEditor(
+              order: order,
+              catalog: catalog,
+              initialPrice: initialPrice,
+              chooseTime: (initial) => choosePickup(
+                context,
+                initial: initial,
+                now: () => widget.api.serverNow,
+              ),
+              now: () => widget.api.serverNow,
+              onSubmit: (body) async {
+                if (preorderRequestElapsed(order, widget.api.serverNow)) {
+                  throw const ApiError(
+                    409,
+                    'Lịch nhận đã qua. Liên hệ khách để thống nhất lịch mới.',
+                  );
+                }
+                await widget.api.post('$base/$id/quote', body);
+              },
+              onChat: (editorContext) async {
+                final chat = objectOf(
+                  await widget.api.post('$base/$id/chat/open'),
+                );
+                if (!editorContext.mounted) return;
+                await Navigator.push(
+                  editorContext,
+                  MaterialPageRoute<void>(
+                    builder: (_) => ChatThread(
+                      widget.api,
+                      valueOf(chat, 'id'),
+                      false,
+                      valueOf(chat, 'otherPartyName', 'Khách hàng'),
+                    ),
+                  ),
+                );
+              },
             ),
-          );
-        },
-      ),
-    );
-    if (body == null || !mounted) return;
-    final total = body.remove('_total');
-    if (!await confirm(
+          ) ??
+          false;
+    });
+    if (!sent || !mounted) return;
+    final latest = latestOrder;
+    final confirmed =
+        latest != null &&
+        ((latest['quoteVersion'] as num? ?? 0) >
+                (order['quoteVersion'] as num? ?? 0) ||
+            (order['state'] == 'REQUESTED' &&
+                const {'QUOTED', 'ORDERED'}.contains(latest['state'])));
+    message(
       context,
-      'Gửi báo giá?',
-      'Tổng ${money(total)}\nLịch nhận: ${dateText(body['pickupAt'])}\n${body['note']}',
-    )) {
-      return;
-    }
-    final error =
-        quotePriceError('${body['price']}') ??
-        quotePickupError(DateTime.tryParse('${body['pickupAt']}'));
-    if (error != null) throw ApiError(400, error);
-    await widget.api.post('$base/$id/quote', body);
-  });
+      confirmed
+          ? 'Đã gửi báo giá.'
+          : 'Đã gửi yêu cầu. Đang kiểm tra lại trạng thái báo giá.',
+    );
+  }
 
   List<Json> eligibleSlots(dynamic data, Json order) => itemsOf(data)
       .where(
@@ -1472,109 +1580,86 @@ class _OrderDetailState extends State<OrderDetail> {
     return eligibleSlots(await widget.api.get(path), order);
   }
 
-  Future<void> loadPreorder(
-    ResourceViewState state,
-    Json order,
-  ) => state.run(() async {
-    final kiosks = itemsOf(
-      await widget.api.get('/api/sellers/${widget.session.sellerId}/kiosks'),
-    );
-    if (kiosks
-            .where((k) => k['id'] == order['kioskId'])
-            .firstOrNull?['status'] !=
-        'ONLINE') {
-      throw const ApiError(
-        409,
-        'Kiosk chưa trực tuyến. Chưa thể mở ô để nạp hoa.',
+  Future<void> loadPreorder(ResourceViewState state, Json order) => state.run(
+    () async {
+      final kiosks = itemsOf(
+        await widget.api.get('/api/sellers/${widget.session.sellerId}/kiosks'),
       );
-    }
-    final slots = await deliverySlots(order);
-    if (slots.isEmpty) {
-      throw const ApiError(
-        409,
-        'Chưa có ô đặt trước trống và sẵn sàng cảm biến.',
-      );
-    }
-    if (!mounted) return;
-    final accessValid =
-        loadingId != null &&
-        (loadingExpiresAt?.isAfter(DateTime.now()) ?? false);
-    final form = await askForm(context, 'Nạp hoa cho đơn', [
-      InputSpec(
-        'slotId',
-        'Ô đặt trước',
-        initial: slots.any((s) => s['id'] == loadingSlotId)
-            ? loadingSlotId!
-            : '',
-        choices: {for (final s in slots) '${s['id']}': valueOf(s, 'slotCode')},
-      ),
-      InputSpec(
-        'operation',
-        'Thao tác',
-        initial: accessValid ? 'FULFILL' : 'OTP',
-        choices: const {
-          'OTP': '1. Nhận mã và mở ô',
-          'FULFILL': '2. Xác nhận đã nạp và đóng cửa',
-        },
-      ),
-    ]);
-    if (form == null || !mounted) return;
-    final canFulfill =
-        loadingId != null &&
-        loadingSlotId == form['slotId'] &&
-        (loadingExpiresAt?.isAfter(DateTime.now()) ?? false);
-    if (form['operation'] == 'OTP' || !canFulfill) {
-      final sent = objectOf(
-        await widget.api.post('/api/me/preorders/$id/loading-access', {
-          'slotId': form['slotId'],
-        }),
-      );
-      if (!mounted) return;
-      final expiry = DateTime.tryParse('${sent['expiresAt']}');
-      if (expiry == null || !expiry.isAfter(DateTime.now())) {
+      if (kiosks
+              .where((k) => k['id'] == order['kioskId'])
+              .firstOrNull?['status'] !=
+          'ONLINE') {
         throw const ApiError(
           409,
-          'Quyền nạp hoa đã hết hạn. Yêu cầu mã mở ô mới.',
+          'Kiosk chưa trực tuyến. Chưa thể mở ô để nạp hoa.',
         );
       }
-      final confirmed = sent['requiresCode'] == false
-          ? sent
-          : await showAccessCode(context, {
-              ...sent,
-              'message': 'Nhập mã từ email của bạn khi đang ở đúng ô tủ.',
-            }, api: widget.api);
-      if (confirmed == null || !mounted) return;
-      loadingId = '${sent['id']}';
-      loadingSlotId = form['slotId'];
-      loadingExpiresAt = expiry;
-      if (form['operation'] == 'OTP' || sent['requiresCode'] != false) {
-        message(
-          context,
-          'Đặt hoa và phụ kiện vào ô, đóng cửa rồi xác nhận đã nạp.',
+      final slots = await deliverySlots(order);
+      if (slots.isEmpty) {
+        throw const ApiError(
+          409,
+          'Chưa có ô đặt trước trống và sẵn sàng cảm biến.',
         );
-        return;
       }
-    }
-    if (loadingId == null ||
-        loadingSlotId != form['slotId'] ||
-        !(loadingExpiresAt?.isAfter(DateTime.now()) ?? false)) {
+      if (!mounted) return;
+      final form = await askForm(
+        context,
+        'Nạp hoa cho đơn',
+        [
+          InputSpec(
+            'slotId',
+            'Ô đặt trước',
+            initial: slots.any((s) => s['id'] == selectedSlotId)
+                ? selectedSlotId!
+                : '',
+            choices: {
+              for (final s in slots) '${s['id']}': valueOf(s, 'slotCode'),
+            },
+          ),
+        ],
+        submitLabel: 'Yêu cầu mở ô',
+        centered: true,
+      );
+      if (form == null || !mounted) return;
+      final slotId = form['slotId']!;
+      selectedSlotId = slotId;
+      final session = await openPreorderLoading(
+        context,
+        widget.api,
+        '/api/me/preorders/$id/loading-access',
+        slotId,
+      );
+      if (session == null || !mounted) return;
+      setState(() {
+        loadingSession = session;
+        loadingSlotCode = valueOf(
+          slots.firstWhere((slot) => slot['id'] == slotId),
+          'slotCode',
+        );
+      });
+    },
+  );
+
+  Future<void> confirmPreorderLoading(
+    ResourceViewState state,
+    PreorderLoadingSession session,
+  ) => state.run(() async {
+    if (!session.expiresAt.isAfter(DateTime.now())) {
       throw const ApiError(409, 'Quyền nạp đã hết hạn. Yêu cầu mã mở ô mới.');
     }
     if (!mounted) return;
     if (!await confirm(
       context,
       'Xác nhận nạp hoa?',
-      'Ô ${slots.firstWhere((s) => s['id'] == form['slotId'])['slotCode']}\nĐã đặt đúng bó hoa, đủ phụ kiện và đóng cửa ô.',
+      'Ô $loadingSlotCode\nĐã đặt đúng bó hoa, đủ phụ kiện và đóng cửa ô.',
     )) {
       return;
     }
     await widget.api.post('$base/$id/fulfill', {
-      'slotId': form['slotId'],
-      'loadingAccessId': loadingId,
+      'slotId': session.slotId,
+      'loadingAccessId': session.id,
     });
-    loadingId = null;
-    loadingSlotId = null;
-    loadingExpiresAt = null;
+    if (mounted) setState(() => loadingSession = null);
   });
 
   Json? pendingAssignment;

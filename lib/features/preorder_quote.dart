@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import '../core/api.dart';
 import '../core/models.dart';
 import '../ui/common.dart';
+import 'preorder_support.dart';
 
 const quoteMinLead = Duration(hours: 1);
 const quoteMaxLead = Duration(days: 30);
@@ -26,6 +28,8 @@ class PreorderQuoteEditor extends StatefulWidget {
     required this.catalog,
     required this.initialPrice,
     required this.chooseTime,
+    required this.onSubmit,
+    this.now = DateTime.now,
     this.onChat,
     super.key,
   });
@@ -33,6 +37,8 @@ class PreorderQuoteEditor extends StatefulWidget {
   final List<Json> catalog;
   final dynamic initialPrice;
   final Future<DateTime?> Function(DateTime?) chooseTime;
+  final Future<void> Function(Json) onSubmit;
+  final DateTime Function() now;
   final Future<void> Function(BuildContext)? onChat;
   @override
   State<PreorderQuoteEditor> createState() => _PreorderQuoteEditorState();
@@ -46,6 +52,7 @@ class _PreorderQuoteEditorState extends State<PreorderQuoteEditor> {
   String? error;
   String? chatError;
   bool openingChat = false;
+  bool submitting = false, submissionUncertain = false;
   bool get accessoriesChanged => requested.any(
     (item) =>
         (quantities['${item['accessoryId']}'] ?? 0) !=
@@ -106,8 +113,69 @@ class _PreorderQuoteEditorState extends State<PreorderQuoteEditor> {
     super.dispose();
   }
 
+  Future<void> submit() async {
+    if (form.currentState?.validate() != true) return;
+    final pickupError = quotePickupError(pickup, now: widget.now());
+    final amount = int.parse(price.text);
+    final total = amount + accessoryTotal;
+    if (pickupError != null || total > 100000000) {
+      setState(
+        () => error = pickupError ?? 'Tổng báo giá tối đa 100.000.000 đồng.',
+      );
+      return;
+    }
+    final pickupAt = pickup!;
+    final quoteNote = note.text.trim();
+    final body = <String, dynamic>{
+      'price': amount,
+      'pickupAt': pickupAt.toUtc().toIso8601String(),
+      'note': quoteNote,
+      'reject': false,
+      if (requested.isNotEmpty)
+        'accessories': [
+          for (final item in requested)
+            if ((quantities['${item['accessoryId']}'] ?? 0) > 0)
+              {
+                'accessoryId': item['accessoryId'],
+                'quantity': quantities['${item['accessoryId']}'],
+              },
+        ],
+    };
+    setState(() {
+      submitting = true;
+      error = null;
+    });
+    try {
+      if (!await confirm(
+        context,
+        'Gửi báo giá?',
+        'Tổng ${money(total)}\nLịch nhận: ${preorderTimeText(pickupAt.toIso8601String())}\n$quoteNote',
+      )) {
+        return;
+      }
+      if (!mounted) return;
+      final newError = quotePickupError(pickupAt, now: widget.now());
+      if (newError != null) throw ApiError(400, newError);
+      await widget.onSubmit(body);
+      if (mounted) Navigator.pop(context, true);
+    } on ApiError catch (cause) {
+      if (!mounted) return;
+      setState(() {
+        submissionUncertain = cause.ambiguous || cause.status >= 500;
+        error = submissionUncertain
+            ? 'Chưa xác nhận được kết quả gửi báo giá. Đóng form để tải lại đơn trước khi gửi lại.'
+            : cause.message;
+      });
+    } finally {
+      if (mounted) setState(() => submitting = false);
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => Padding(
+  Widget build(BuildContext context) =>
+      PopScope(canPop: !submitting, child: buildEditor(context));
+
+  Widget buildEditor(BuildContext context) => Padding(
     padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
     child: ConstrainedBox(
       constraints: BoxConstraints(
@@ -135,7 +203,7 @@ class _PreorderQuoteEditorState extends State<PreorderQuoteEditor> {
                   ),
                   IconButton(
                     tooltip: 'Đóng báo giá',
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: submitting ? null : () => Navigator.pop(context),
                     icon: const Icon(Icons.close),
                   ),
                 ],
@@ -158,7 +226,7 @@ class _PreorderQuoteEditorState extends State<PreorderQuoteEditor> {
                     if (mounted && value != null) {
                       setState(() {
                         pickup = value;
-                        error = quotePickupError(value);
+                        error = quotePickupError(value, now: widget.now());
                       });
                     }
                   } catch (e) {
@@ -167,7 +235,7 @@ class _PreorderQuoteEditorState extends State<PreorderQuoteEditor> {
                 },
                 icon: const Icon(Icons.schedule, size: 18),
                 label: Text(
-                  'Lịch nhận: ${dateText(pickup?.toIso8601String())}',
+                  'Lịch nhận (giờ Việt Nam): ${preorderTimeText(pickup?.toIso8601String())}',
                 ),
               ),
               if (requested.isNotEmpty) ...[
@@ -326,36 +394,12 @@ class _PreorderQuoteEditorState extends State<PreorderQuoteEditor> {
                 ),
               const SizedBox(height: 16),
               FilledButton(
-                onPressed: invalidStock
+                onPressed: invalidStock || submitting || submissionUncertain
                     ? null
-                    : () {
-                        if (form.currentState?.validate() != true) return;
-                        final pickupError = quotePickupError(pickup);
-                        if (pickupError != null) {
-                          setState(() => error = pickupError);
-                          return;
-                        }
-                        Navigator.pop(context, <String, dynamic>{
-                          'price': int.parse(price.text),
-                          'pickupAt': pickup!.toUtc().toIso8601String(),
-                          'note': note.text.trim(),
-                          'reject': false,
-                          if (requested.isNotEmpty)
-                            'accessories': [
-                              for (final item in requested)
-                                if ((quantities['${item['accessoryId']}'] ??
-                                        0) >
-                                    0)
-                                  {
-                                    'accessoryId': item['accessoryId'],
-                                    'quantity':
-                                        quantities['${item['accessoryId']}'],
-                                  },
-                            ],
-                          '_total': int.parse(price.text) + accessoryTotal,
-                        });
-                      },
-                child: const Text('Xem lại báo giá'),
+                    : submit,
+                child: Text(
+                  submitting ? 'Đang gửi báo giá…' : 'Xem lại báo giá',
+                ),
               ),
             ],
           ),

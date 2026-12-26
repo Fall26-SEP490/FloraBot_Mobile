@@ -168,7 +168,14 @@ void main() {
         if (request.method == 'POST') {
           posts[request.url.path] = objectOf(jsonDecode(request.body));
           if (request.url.path.endsWith('/loading-access')) {
-            return json({'id': 'access-1', 'requiresCode': false});
+            return json({
+              'id': 'access-1',
+              'requiresCode': false,
+              'expiresAt': DateTime.now()
+                  .add(const Duration(minutes: 5))
+                  .toUtc()
+                  .toIso8601String(),
+            });
           }
           return json({'requestId': 'req-1', 'bouquetId': 'b-1'});
         }
@@ -219,12 +226,14 @@ void main() {
     expect(find.textContaining('Ô PREORDER: P02'), findsOneWidget);
     expect(find.text('Nạp hoa bán tại tủ'), findsNothing);
     expect(find.byType(DropdownButtonFormField<String>), findsNothing);
+    expect(find.text('Xác nhận đã nạp vào ô P02'), findsNothing);
 
     await tester.tap(find.text('Mở ô P02 để nạp hoa'));
     await tester.pumpAndSettle();
     expect(posts['/api/staff/tasks/task/preorders/req-1/loading-access'], {
       'slotId': 'slot-p02',
     });
+    expect(find.text('Mở ô P02 để nạp hoa'), findsNothing);
 
     await tester.tap(find.text('Xác nhận đã nạp vào ô P02'));
     await tester.pumpAndSettle();
@@ -322,7 +331,10 @@ void main() {
       if (kind == 'INCIDENT') {
         await tester.tap(find.text('Gửi báo cáo để duyệt'));
         await tester.pumpAndSettle();
-        expect(find.text('Thêm ảnh minh chứng trước khi gửi báo cáo.'), findsOneWidget);
+        expect(
+          find.text('Thêm ảnh minh chứng trước khi gửi báo cáo.'),
+          findsOneWidget,
+        );
         expect(postedPath, isNull);
         hasPhoto = true;
       }
@@ -333,8 +345,12 @@ void main() {
         find.byType(TextFormField),
         'Đã kiểm tra và hoàn tất công việc',
       );
-      await tester.ensureVisible(find.text('Xác nhận'));
-      await tester.tap(find.text('Xác nhận'));
+      final submit = find.widgetWithText(
+        FilledButton,
+        kind == 'INCIDENT' ? 'Xác nhận' : 'Gửi báo cáo',
+      );
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
       await tester.pumpAndSettle();
       expect(
         postedPath,
