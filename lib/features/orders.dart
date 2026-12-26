@@ -550,18 +550,25 @@ class _OrdersPageState extends State<OrdersPage> {
     _ => preorderState(row) == code,
   };
 
+  int filterCount(String code, List<Json> rows) =>
+      rows.where((row) => matchesFilter(row, code)).length;
+
+  String filterLabel(String code, String label, int count) =>
+      code == 'ALL' || count == 0 ? label : '$label ($count)';
+
+  void selectFilter(String code) => setState(() {
+    filter = code;
+    page = 1;
+  });
+
   Widget filterChip(String code, String label, List<Json> rows) {
     final selected = filter == code;
-    final count = code == 'ALL'
-        ? rows.length
-        : rows.where((row) => matchesFilter(row, code)).length;
+    final count = filterCount(code, rows);
     return ChoiceChip(
-      label: Text(code == 'ALL' || count == 0 ? label : '$label ($count)'),
+      label: Text(filterLabel(code, label, count)),
       selected: selected,
       showCheckmark: false,
-      materialTapTargetSize: seller
-          ? MaterialTapTargetSize.padded
-          : MaterialTapTargetSize.shrinkWrap,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
       selectedColor: const Color(0xFFE4EFE8),
       backgroundColor: Colors.white,
       side: BorderSide(
@@ -572,7 +579,7 @@ class _OrdersPageState extends State<OrdersPage> {
             : const Color(0xFFD6E1D8),
       ),
       labelStyle: TextStyle(
-        fontSize: seller ? 14 : 12.5,
+        fontSize: 12.5,
         fontWeight: selected || (code == 'ATTENTION' && count > 0)
             ? FontWeight.w700
             : FontWeight.w500,
@@ -582,10 +589,7 @@ class _OrdersPageState extends State<OrdersPage> {
             ? const Color(0xFF925B0A)
             : const Color(0xFF476451),
       ),
-      onSelected: (_) => setState(() {
-        filter = code;
-        page = 1;
-      }),
+      onSelected: (_) => selectFilter(code),
     );
   }
 
@@ -680,13 +684,19 @@ class _OrdersPageState extends State<OrdersPage> {
           ),
           const SizedBox(height: 10),
           if (seller)
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                for (final (code, label) in _filters)
-                  filterChip(code, label, allRows),
-              ],
+            Align(
+              alignment: Alignment.centerRight,
+              child: InventoryFilter(
+                value: filter,
+                showLabel: true,
+                options: {
+                  for (final (code, label) in _filters)
+                    code: code == 'ALL'
+                        ? 'Tất cả trạng thái'
+                        : filterLabel(code, label, filterCount(code, allRows)),
+                },
+                onChanged: selectFilter,
+              ),
             )
           else
             SingleChildScrollView(

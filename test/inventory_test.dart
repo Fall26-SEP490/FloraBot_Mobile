@@ -137,13 +137,13 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
-  testWidgets('kiosk search retains names and codes without region', (
+  testWidgets('kiosk search works with the name-only card title', (
     tester,
   ) async {
     final api = client();
     addTearDown(api.dispose);
     await render(tester, KiosksPage(api, seller));
-    expect(find.text('Kiosk Hà Nội · K-HN-01'), findsOneWidget);
+    expect(find.text('Kiosk Hà Nội'), findsOneWidget);
     expect(find.text('Mã: K-HN-01'), findsNothing);
     await tester.enterText(find.byType(TextField), 'không có');
     await tester.pumpAndSettle();
@@ -182,7 +182,9 @@ void main() {
     },
   );
   for (final width in [360.0, 800.0]) {
-    testWidgets('slots show searchable flower name at $width', (tester) async {
+    testWidgets('slots show flower names without filters at $width', (
+      tester,
+    ) async {
       tester.view.physicalSize = Size(width, 1000);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -200,18 +202,9 @@ void main() {
       await render(tester, SlotsPage(api, seller, kiosk));
       expect(find.text('Hoa hồng'), findsOneWidget);
       expect(find.text('flower-id'), findsNothing);
-      await tester.enterText(find.byType(TextField), 'hồng');
-      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
       expect(find.text('Ô S01'), findsOneWidget);
-      final statusFilter = find.byWidgetPredicate(
-        (w) =>
-            w is PopupMenuButton<String> &&
-            w.tooltip == 'Lọc trạng thái: Tất cả ô',
-      );
-      expect(
-        tester.getRect(find.byType(TextField)).top,
-        tester.getRect(statusFilter).top,
-      );
+      expect(find.byType(PopupMenuButton<String>), findsNothing);
       final appBar = find.byType(AppBar);
       expect(
         find.descendant(of: appBar, matching: find.text('Kiosk Hà Nội')),
@@ -226,11 +219,6 @@ void main() {
       expect(find.byTooltip('Tùy chọn kiosk'), findsNothing);
       expect(find.text('Vị trí kiosk'), findsNothing);
       expect(find.byType(DropdownButtonFormField<String>), findsNothing);
-      await tester.tap(statusFilter);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Ô trống'));
-      await tester.pumpAndSettle();
-      expect(find.text('Không có ô tủ phù hợp.'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }
@@ -265,10 +253,10 @@ void main() {
     await render(tester, KiosksPage(api, seller));
     expect(find.text('Kiosk Hà Nội'), findsOneWidget);
     expect(find.textContaining('K-HN-01'), findsNothing);
-    expect(find.text('Xem kiosk'), findsOneWidget);
+    expect(find.text('Xem tủ hoa'), findsOneWidget);
     expect(find.text('Xem ô tủ'), findsOneWidget);
     expect(paths.where((p) => p.endsWith('/slots')), isEmpty);
-    await tester.tap(find.text('Xem kiosk'));
+    await tester.tap(find.text('Xem tủ hoa'));
     await tester.pumpAndSettle();
     expect(find.text('Mã kiosk'), findsOneWidget);
     expect(find.text('K-HN-01'), findsOneWidget);
@@ -287,7 +275,7 @@ void main() {
     expect(paths, contains('/api/me/kiosks/kiosk/slots'));
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(find.text('Xem kiosk'), findsOneWidget);
+    expect(find.text('Xem tủ hoa'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 

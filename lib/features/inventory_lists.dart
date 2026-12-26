@@ -154,7 +154,7 @@ class _KiosksPageState extends State<KiosksPage> {
                         ),
                         icon: const Icon(Icons.info_outline, size: 18),
                         label: const Text(
-                          'Xem kiosk',
+                          'Xem tủ hoa',
                           style: TextStyle(fontSize: 12),
                         ),
                       ),
@@ -201,7 +201,6 @@ class SlotsPage extends StatefulWidget {
 }
 
 class _SlotsPageState extends State<SlotsPage> {
-  String search = '', filter = 'ALL';
   Json? currentKiosk;
 
   Future<void> openSlotPage(
@@ -262,22 +261,6 @@ class _SlotsPageState extends State<SlotsPage> {
         final payload = objectOf(data), kiosk = objectOf(payload['kiosk']);
         final allSlots = itemsOf(payload['slots']);
         final kioskId = '${widget.kiosk['id']}';
-        final slots = allSlots
-            .where(
-              (row) =>
-                  (filter == 'ALL' ||
-                      row['zone'] == filter ||
-                      (filter == 'EMPTY' &&
-                          row['status'] == 'RENTED_EMPTY' &&
-                          row['bouquetId'] == null) ||
-                      (filter == 'FAULT' &&
-                          (row['status'] == 'FAULT' ||
-                              row['maintenanceStage'] == 'NeedsInspection'))) &&
-                  '${row['slotCode']} ${row['productName']} ${row['qrCode']} ${row['orderCode']}'
-                      .toLowerCase()
-                      .contains(search.trim().toLowerCase()),
-            )
-            .toList();
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -309,43 +292,12 @@ class _SlotsPageState extends State<SlotsPage> {
               ],
             ),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: SizedBox(
-                    height: 44,
-                    child: TextField(
-                      decoration: const InputDecoration(
-                        hintText: 'Tìm ô, hoa, đơn...',
-                        prefixIcon: Icon(Icons.search),
-                      ),
-                      onChanged: (value) => setState(() => search = value),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                InventoryFilter(
-                  value: filter,
-                  options: const {
-                    'ALL': 'Tất cả ô',
-                    'EMPTY': 'Ô trống',
-                    'WALK_IN': 'Tại chỗ',
-                    'PREORDER': 'Đặt trước',
-                    'FAULT': 'Cần kiểm tra',
-                  },
-                  onChanged: (value) => setState(() => filter = value),
-                ),
-              ],
-            ),
-            if (slots.isEmpty)
+            if (allSlots.isEmpty)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 32),
-                child: Text(
-                  'Không có ô tủ phù hợp.',
-                  textAlign: TextAlign.center,
-                ),
+                child: Text('Tủ chưa có ô.', textAlign: TextAlign.center),
               ),
-            for (final row in slots)
+            for (final row in allSlots)
               InventoryTile(
                 leading: slotHasFlowers(row) ? flowerLock : null,
                 title: 'Ô ${valueOf(row, 'slotCode')}',

@@ -457,6 +457,12 @@ void main() {
         await render(tester, OrdersPage(api, session(true)));
         expect(find.text('Đã nhận hoa'), findsOneWidget);
         expect(find.text('Shop Hoa'), findsNothing);
+        expect(find.byType(ChoiceChip), findsNothing);
+        await tester.tap(find.byTooltip('Lọc trạng thái: Tất cả trạng thái'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Hoàn tất (1)'));
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Lọc trạng thái: Hoàn tất (1)'), findsOneWidget);
         await tester.tap(find.text('FB261121-2CE559'));
         await tester.pumpAndSettle();
         expect(find.text('Đã nhận hoa'), findsOneWidget);

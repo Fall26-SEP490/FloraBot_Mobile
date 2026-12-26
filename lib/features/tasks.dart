@@ -307,19 +307,29 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
 
   Future<void> transition(ResourceViewState state, Json task, String status) =>
       state.run(() async {
-        final form = await askForm(context, statusText(status), [
-          const InputSpec(
-            'report',
-            'Ghi chú công việc',
-            lines: 3,
-            minLength: 10,
-          ),
-        ]);
-        if (form == null) return;
+        String? report;
+        if (status != 'IN_PROGRESS') {
+          final submitting = status == 'SUBMITTED';
+          final form = await askForm(
+            context,
+            submitting ? 'Gửi báo cáo' : statusText(status),
+            [
+              InputSpec(
+                'report',
+                submitting ? 'Nội dung báo cáo' : 'Ghi chú công việc',
+                lines: 3,
+                minLength: 10,
+              ),
+            ],
+            submitLabel: submitting ? 'Gửi báo cáo' : 'Xác nhận',
+          );
+          if (form == null) return;
+          report = form['report'];
+        }
         await widget.api.post('$path/transition', {
           'version': task['version'],
           'status': status,
-          'report': form['report'],
+          'report': ?report,
         });
         if (mounted) message(context, 'Đã cập nhật công việc.');
       });
@@ -463,18 +473,19 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                       'Kiểm tra thông tin sự cố theo công việc.',
                     ),
                   ),
-                OutlinedButton.icon(
-                  onPressed: () => openTaskPage(
-                    context,
-                    EvidenceGallery(
-                      widget.api,
-                      '$path/evidence',
-                      technician: tech,
+                if (widget.session.role != AppRole.staff)
+                  OutlinedButton.icon(
+                    onPressed: () => openTaskPage(
+                      context,
+                      EvidenceGallery(
+                        widget.api,
+                        '$path/evidence',
+                        technician: tech,
+                      ),
                     ),
+                    icon: const Icon(Icons.photo_library_outlined),
+                    label: const Text('Xem ảnh minh chứng'),
                   ),
-                  icon: const Icon(Icons.photo_library_outlined),
-                  label: const Text('Xem ảnh minh chứng'),
-                ),
                 if (widget.session.role == AppRole.technician &&
                     task['kind'] == 'INCIDENT' &&
                     detail['slotCode'] != null &&
