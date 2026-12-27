@@ -8,6 +8,30 @@ import '../core/models.dart';
 import '../ui/common.dart';
 import 'preorder_support.dart' show normalizeOrderQuery;
 
+Future<LatLng> customerPosition() async {
+  if (!await Geolocator.isLocationServiceEnabled()) {
+    throw const ApiError(400, 'Bật vị trí trên thiết bị để tìm kiosk gần bạn.');
+  }
+  var permission = await Geolocator.checkPermission();
+  if (permission == LocationPermission.denied) {
+    permission = await Geolocator.requestPermission();
+  }
+  if (permission == LocationPermission.denied ||
+      permission == LocationPermission.deniedForever) {
+    throw const ApiError(
+      400,
+      'Chưa có quyền vị trí. Bạn vẫn có thể tìm theo tên hoặc địa chỉ.',
+    );
+  }
+  final position = await Geolocator.getCurrentPosition(
+    locationSettings: const LocationSettings(
+      accuracy: LocationAccuracy.medium,
+      timeLimit: Duration(seconds: 15),
+    ),
+  );
+  return LatLng(position.latitude, position.longitude);
+}
+
 LatLng? kioskPoint(Json row) {
   final lat = row['latitude'], lng = row['longitude'];
   if (lat is! num ||
@@ -113,30 +137,7 @@ class _CustomerKiosksPageState extends State<CustomerKiosksPage> {
       if (widget.locate != null) {
         point = await widget.locate!();
       } else {
-        if (!await Geolocator.isLocationServiceEnabled()) {
-          throw const ApiError(
-            400,
-            'Bật vị trí trên thiết bị để tìm kiosk gần bạn.',
-          );
-        }
-        var permission = await Geolocator.checkPermission();
-        if (permission == LocationPermission.denied) {
-          permission = await Geolocator.requestPermission();
-        }
-        if (permission == LocationPermission.denied ||
-            permission == LocationPermission.deniedForever) {
-          throw const ApiError(
-            400,
-            'Chưa có quyền vị trí. Bạn vẫn có thể tìm theo tên hoặc địa chỉ.',
-          );
-        }
-        final position = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.medium,
-            timeLimit: Duration(seconds: 15),
-          ),
-        );
-        point = LatLng(position.latitude, position.longitude);
+        point = await customerPosition();
       }
       if (!mounted) return;
       setState(() => origin = point);

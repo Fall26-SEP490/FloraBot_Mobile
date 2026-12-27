@@ -1,8 +1,27 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:florabot_mobile/features/catalog_distance.dart';
 import 'package:florabot_mobile/features/customer_catalog_filters.dart';
 import 'package:florabot_mobile/ui/customer_flower_card.dart';
 
 void main() {
+  test(
+    'nearest kiosk wins before grouping, missing GPS keeps source order',
+    () {
+      final rows = [
+        for (final id in ['unknown', 'far', 'near'])
+          <String, dynamic>{
+            'kioskId': id,
+            'productId': 'rose',
+            'zone': 'PREORDER',
+          },
+      ];
+      final sorted = nearestOffers(rows, {'near': 20, 'far': 800});
+      expect(uniqueCustomerFlowers(sorted).single['kioskId'], 'near');
+      expect(sorted.last['kioskId'], 'unknown');
+      expect(nearestOffers(rows, {}).first['kioskId'], 'unknown');
+    },
+  );
+
   test(
     'hides sold-out templates before grouping kiosks for the same product',
     () {
