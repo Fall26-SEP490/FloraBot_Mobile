@@ -154,8 +154,10 @@ class _SlotDetailState extends State<SlotDetail> {
     hasInventoryTask = slot['inventoryTask'] != null;
     Json? current;
     if (!hasInventoryTask &&
-        slot['sensorEnabled'] == true &&
-        (slot['zone'] == 'WALK_IN' || widget.preorderRetrieval)) {
+        ((slot['zone'] == 'WALK_IN' &&
+                (slot['sensorEnabled'] == true ||
+                    slot['status'] == 'LOCKED')) ||
+            (widget.preorderRetrieval && slot['sensorEnabled'] == true))) {
       try {
         final active = await widget.api.get('$base/active');
         current = active == null ? null : objectOf(active);
@@ -316,6 +318,10 @@ class _SlotDetailState extends State<SlotDetail> {
       final kiosk = objectOf(payload['kiosk']);
       final online = kiosk['status'] == 'ONLINE';
       final held = slotOrderBlocked(slot);
+      final emptyWalkIn =
+          slot['zone'] == 'WALK_IN' &&
+          slot['status'] == 'RENTED_EMPTY' &&
+          slot['bouquetId'] == null;
       final products = (payload['products'] as List).map(objectOf).toList();
       final actions = (current?['availableActions'] as List? ?? [])
           .cast<String>();
@@ -487,6 +493,7 @@ class _SlotDetailState extends State<SlotDetail> {
               !held &&
               !activeSession &&
               slot['zone'] == 'WALK_IN' &&
+              !emptyWalkIn &&
               (slot['sensorEnabled'] != true || slot['sensorReady'] != true))
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 10),
@@ -565,6 +572,7 @@ class _SlotDetailState extends State<SlotDetail> {
               ),
             if (slot['manualRetryEnabled'] == true &&
                 current['currentCmdId'] != null &&
+                ['AwaitLoading', 'AwaitRemoval'].contains(current['stage']) &&
                 (current['retryAfterSeconds'] as num? ?? 0) <= 0)
               OutlinedButton(
                 onPressed: state.busy || !online
@@ -624,20 +632,20 @@ class _SlotDetailState extends State<SlotDetail> {
               (current == null ||
                   ['Completed', 'Recovered'].contains(current['stage'])) &&
               slot['zone'] == 'WALK_IN' &&
-              slot['sensorEnabled'] == true &&
-              [
-                'RENTED_EMPTY',
-                'STOCKED',
-                'PENDING_REMOVAL',
-              ].contains(slot['status']))
+              (emptyWalkIn ||
+                  (slot['sensorEnabled'] == true &&
+                      ['STOCKED', 'PENDING_REMOVAL'].contains(slot['status']))))
             _SlotOperationForm(
               key: ValueKey(
                 '${slot['id']}:${slot['bouquetId']}:${slot['status']}',
               ),
-              empty: slot['status'] == 'RENTED_EMPTY',
+              empty: emptyWalkIn,
               products: products,
               busy: state.busy,
-              canOpen: online && !held && slot['sensorReady'] == true,
+              canOpen:
+                  online &&
+                  !held &&
+                  (emptyWalkIn || slot['sensorReady'] == true),
               onStart: (action, values) => issue(
                 state,
                 slot,

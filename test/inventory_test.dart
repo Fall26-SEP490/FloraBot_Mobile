@@ -40,77 +40,134 @@ void main() {
     List<Json> requests = const [],
     String kioskStatus = 'OFFLINE',
     ValueChanged<Json>? onCommand,
+    bool simulateLoadSession = false,
     List<Json> people = const [],
     ValueChanged<Json>? onTask,
     ValueChanged<Json>? onCancelTask,
-  }) => ApiClient(
-    Uri.parse('https://example.test'),
-    transport: MockClient((r) async {
-      dynamic body = [];
-      if (r.url.path.endsWith('/kiosks')) {
-        body = [
-          {...kiosk, 'status': kioskStatus},
-        ];
-      }
-      if (r.url.path.endsWith('/maintenance-open') && r.method == 'POST') {
-        onCommand?.call(objectOf(jsonDecode(r.body)));
-      }
-      if (r.url.path.endsWith('/slots')) body = [overrideSlot ?? slot];
-      if (r.url.path.endsWith('/staff')) body = people;
-      if (r.url.path.endsWith('/inventory-tasks') && r.method == 'POST') {
-        onTask?.call(objectOf(jsonDecode(r.body)));
-      }
-      if (r.url.path.startsWith('/api/sellers/shop/staff-tasks/') &&
-          r.url.path.endsWith('/transition') &&
-          r.method == 'POST') {
-        onCancelTask?.call(objectOf(jsonDecode(r.body)));
-      }
-      if (r.url.path.endsWith('/products')) {
-        body = [
-          {
-            'id': 'flower-id',
-            'name': 'Hoa hồng',
-            'status': 'ACTIVE',
-            'quantity': 10,
-          },
-        ];
-      }
-      if (r.url.path.endsWith('/layout-requests')) body = requests;
-      if (r.url.path.endsWith('/slot-layout')) {
-        body = {
-          'revision': 'initial',
-          'slots': [
-            {...slot, 'code': 'A01', 'zone': 'WALK_IN'},
-          ],
-          'blocked': requests.isEmpty ? null : 'Đang có yêu cầu chờ duyệt.',
-        };
-      }
-      if (r.url.path.endsWith('/inventory-history')) {
-        body = {
-          'items': [
+  }) {
+    Json? activeLoad;
+    return ApiClient(
+      Uri.parse('https://example.test'),
+      transport: MockClient((r) async {
+        dynamic body = [];
+        if (r.url.path.endsWith('/kiosks')) {
+          body = [
+            {...kiosk, 'status': kioskStatus},
+          ];
+        }
+        if (r.url.path.endsWith('/maintenance-open') && r.method == 'POST') {
+          final command = objectOf(jsonDecode(r.body));
+          onCommand?.call(command);
+          if (simulateLoadSession && command['action'] == 'LOAD') {
+            activeLoad = {
+              'id': command['sessionId'],
+              'stage': 'AwaitLoading',
+              'action': 'LOAD',
+              'availableActions': ['check', 'report-issue'],
+            };
+            body = activeLoad;
+          }
+        }
+        if (r.url.path.endsWith('/slots')) {
+          body = [
             {
-              'movementType': 'STOCK_IN',
-              'slotCode': 'S01',
-              'actorName': 'An',
-              'createdAt': '2026-11-23T01:00:00Z',
+              ...(overrideSlot ?? slot),
+              if (activeLoad != null) 'status': 'LOCKED',
             },
-          ],
-          'hasMore': r.url.queryParameters['page'] == '1',
-        };
-      }
-      if (r.url.path.endsWith('/active')) return http.Response('', 204);
-      return http.Response(
-        jsonEncode(body),
-        200,
-        headers: {'content-type': 'application/json; charset=utf-8'},
-      );
-    }),
-  );
+          ];
+        }
+        if (r.url.path.endsWith('/staff')) body = people;
+        if (r.url.path.endsWith('/inventory-tasks') && r.method == 'POST') {
+          onTask?.call(objectOf(jsonDecode(r.body)));
+        }
+        if (r.url.path.startsWith('/api/sellers/shop/staff-tasks/') &&
+            r.url.path.endsWith('/transition') &&
+            r.method == 'POST') {
+          onCancelTask?.call(objectOf(jsonDecode(r.body)));
+        }
+        if (r.url.path.endsWith('/products')) {
+          body = [
+            {
+              'id': 'flower-id',
+              'name': 'Hoa hồng',
+              'status': 'ACTIVE',
+              'quantity': 10,
+            },
+          ];
+        }
+        if (r.url.path.endsWith('/layout-requests')) body = requests;
+        if (r.url.path.endsWith('/slot-layout')) {
+          body = {
+            'revision': 'initial',
+            'slots': [
+              {...slot, 'code': 'A01', 'zone': 'WALK_IN'},
+            ],
+            'blocked': requests.isEmpty ? null : 'Đang có yêu cầu chờ duyệt.',
+          };
+        }
+        if (r.url.path.endsWith('/inventory-history')) {
+          body = {
+            'items': [
+              {
+                'movementType': 'STOCK_IN',
+                'slotCode': 'S01',
+                'actorName': 'An',
+                'createdAt': '2026-11-23T01:00:00Z',
+              },
+            ],
+            'hasMore': r.url.queryParameters['page'] == '1',
+          };
+        }
+        if (r.url.path.endsWith('/active')) {
+          if (activeLoad == null) return http.Response('', 204);
+          body = activeLoad;
+        }
+        return http.Response(
+          jsonEncode(body),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }),
+    );
+  }
+
   Future<void> render(WidgetTester tester, Widget child) async {
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: child)));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   }
+
+  testWidgets('seller can start the first load without enabling sensors', (
+    tester,
+  ) async {
+    final emptySlot = {...slot, 'sensorEnabled': false, 'sensorReady': false};
+    Json? command;
+    final api = client(
+      overrideSlot: emptySlot,
+      kioskStatus: 'ONLINE',
+      onCommand: (value) => command = value,
+      simulateLoadSession: true,
+    );
+    addTearDown(api.dispose);
+    await render(tester, SlotDetail(api, seller, kiosk, emptySlot));
+    final picker = find.byType(DropdownButtonFormField<String>);
+    await tester.ensureVisible(picker);
+    await tester.tap(picker);
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Hoa hồng').last);
+    await tester.pumpAndSettle();
+    final submit = find.widgetWithText(FilledButton, 'Mở ô nạp hoa');
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(command?['operation'], 'START');
+    expect(command?['action'], 'LOAD');
+    expect(command?['productId'], 'flower-id');
+    expect(command?.containsKey('reason'), isFalse);
+    expect(find.textContaining('Chờ cửa mở thực tế'), findsOneWidget);
+    expect(find.text('Thử mở lại ô'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   test('orders held or awaiting pickup block stock mutations', () {
     for (final s in [
