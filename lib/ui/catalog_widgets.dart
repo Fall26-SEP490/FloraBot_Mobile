@@ -188,6 +188,10 @@ class _CatalogEditor extends StatefulWidget {
 }
 
 class _CatalogEditorState extends State<_CatalogEditor> {
+  static const maxLengthCm = 30;
+  static const maxWidthCm = 30;
+  static const maxHeightCm = 35;
+
   final form = GlobalKey<FormState>();
   late final fields = <String, TextEditingController>{
     for (final key in [
@@ -226,7 +230,7 @@ class _CatalogEditorState extends State<_CatalogEditor> {
     bool required = true,
     int? maxLength,
     int lines = 1,
-    bool decimal = false,
+    int? maxCm,
   }) => Padding(
     padding: const EdgeInsets.only(bottom: 16),
     child: Column(
@@ -257,14 +261,32 @@ class _CatalogEditorState extends State<_CatalogEditor> {
           maxLength: maxLength,
           keyboardType: ['name', 'description'].contains(key)
               ? TextInputType.text
-              : TextInputType.numberWithOptions(decimal: decimal),
+              : TextInputType.numberWithOptions(decimal: maxCm != null),
           inputFormatters: ['name', 'description'].contains(key)
               ? null
-              : decimal
-              ? [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))]
+              : maxCm != null
+              ? [
+                  TextInputFormatter.withFunction((oldValue, newValue) {
+                    final text = newValue.text;
+                    if (text.isEmpty) return newValue;
+                    if (!RegExp(r'^\d+([.,]\d*)?$').hasMatch(text)) {
+                      return oldValue;
+                    }
+                    final n = double.tryParse(text.replaceAll(',', '.'));
+                    if (n != null && n <= maxCm) return newValue;
+                    // Backspace must not trap the user on an oversized legacy value.
+                    final previous = double.tryParse(
+                      oldValue.text.replaceAll(',', '.'),
+                    );
+                    return previous != null && previous > maxCm
+                        ? TextEditingValue.empty
+                        : oldValue;
+                  }),
+                ]
               : [FilteringTextInputFormatter.digitsOnly],
           decoration: const InputDecoration(
             counterText: '',
+            errorMaxLines: 3,
             isDense: true,
             contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           ),
@@ -291,14 +313,14 @@ class _CatalogEditorState extends State<_CatalogEditor> {
                 return 'Tồn kho từ 0 đến 2.147.483.647.';
               }
             }
-            if (decimal) {
+            if (maxCm != null) {
               final n = double.tryParse(value.replaceAll(',', '.'));
+              if (n != null && n > maxCm) return 'Tối đa $maxCm cm.';
               if (n == null ||
                   !n.isFinite ||
                   n < .01 ||
-                  n > 1000 ||
                   !RegExp(r'^\d+([.,]\d{1,2})?$').hasMatch(value)) {
-                return 'Từ 0,01–1.000 cm, tối đa 2 số lẻ.';
+                return 'Từ 0,01 cm, tối đa 2 số lẻ.';
               }
             }
             return null;
@@ -392,20 +414,37 @@ class _CatalogEditorState extends State<_CatalogEditor> {
                             color: forest,
                           ),
                         ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'Tối đa $maxLengthCm × $maxWidthCm × $maxHeightCm cm (dài × rộng × cao), gồm cả bao bì.',
+                          style: TextStyle(fontSize: 13, color: forest),
+                        ),
                         const SizedBox(height: 12),
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Expanded(
-                              child: field('lengthCm', 'Dài', decimal: true),
+                              child: field(
+                                'lengthCm',
+                                'Dài',
+                                maxCm: maxLengthCm,
+                              ),
                             ),
                             const SizedBox(width: 10),
                             Expanded(
-                              child: field('widthCm', 'Rộng', decimal: true),
+                              child: field(
+                                'widthCm',
+                                'Rộng',
+                                maxCm: maxWidthCm,
+                              ),
                             ),
                             const SizedBox(width: 10),
                             Expanded(
-                              child: field('heightCm', 'Cao', decimal: true),
+                              child: field(
+                                'heightCm',
+                                'Cao',
+                                maxCm: maxHeightCm,
+                              ),
                             ),
                           ],
                         ),

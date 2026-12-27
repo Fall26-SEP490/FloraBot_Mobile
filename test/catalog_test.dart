@@ -143,6 +143,19 @@ void main() {
       );
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
+      for (final (index, limit) in [(3, '30'), (4, '30'), (5, '35')]) {
+        final input = find.byType(TextFormField).at(index);
+        await tester.ensureVisible(input);
+        final controller = tester.widget<TextFormField>(input).controller!;
+        await tester.enterText(input, '1000');
+        expect(controller.text, isEmpty);
+        await tester.enterText(input, limit);
+        expect(controller.text, limit);
+        for (final over in ['$limit.01', '$limit,01', '${limit}0']) {
+          await tester.enterText(input, over);
+          expect(controller.text, limit);
+        }
+      }
       final values = [
         'Bó hồng pastel',
         '250000',
@@ -212,6 +225,61 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('oversized existing dimensions must be corrected before saving', (
+    tester,
+  ) async {
+    Json? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () async => result = await showCatalogEditor(
+                context,
+                item: {
+                  'name': 'Hoa cũ',
+                  'price': 120000,
+                  'lengthCm': 31,
+                  'widthCm': 32,
+                  'heightCm': 1000,
+                },
+              ),
+              child: const Text('Edit'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    final save = find.widgetWithText(FilledButton, 'Lưu thay đổi');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(result, isNull);
+    expect(find.text('Tối đa 30 cm.'), findsNWidgets(2));
+    expect(find.text('Tối đa 35 cm.'), findsOneWidget);
+    final height = find.byType(TextFormField).at(5);
+    await tester.ensureVisible(height);
+    await tester.enterText(height, '100');
+    expect(tester.widget<TextFormField>(height).controller!.text, isEmpty);
+    for (final (index, value) in [(3, '30'), (4, '30'), (5, '35')]) {
+      final field = find.byType(TextFormField).at(index);
+      await tester.ensureVisible(field);
+      await tester.enterText(field, value);
+      await tester.enterText(field, '1000');
+      expect(tester.widget<TextFormField>(field).controller!.text, value);
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(result?['lengthCm'], 30);
+    expect(result?['widthCm'], 30);
+    expect(result?['heightCm'], 35);
+  });
 
   testWidgets(
     'accessory create uses the existing API with name and price only',
