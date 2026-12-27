@@ -162,6 +162,7 @@ class RecordCard extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.status,
+    this.statusLabel,
     this.onTap,
     this.trailing,
     super.key,
@@ -169,6 +170,7 @@ class RecordCard extends StatelessWidget {
   final String title;
   final String? subtitle;
   final dynamic status;
+  final String? statusLabel;
   final VoidCallback? onTap;
   final Widget? trailing;
   @override
@@ -194,7 +196,9 @@ class RecordCard extends StatelessWidget {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    status: status == null ? null : StatusChip(status),
+                    status: status == null
+                        ? null
+                        : StatusChip(status, label: statusLabel),
                   ),
                   if (subtitle != null) ...[
                     const SizedBox(height: 7),

@@ -398,6 +398,7 @@ class OverviewPage extends StatelessWidget {
                   }
                 },
                 status: item['status'] ?? item['orderStatus'] ?? item['state'],
+                statusLabel: dismantlingTaskStatusLabel(item),
               ),
           ],
         );

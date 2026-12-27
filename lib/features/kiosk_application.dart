@@ -20,7 +20,7 @@ const applicationLabels = {
   'INSTALLING': 'Đang lắp đặt',
   'AWAITING_HANDOVER': 'Chờ bàn giao',
   'ACTIVE': 'Đã bàn giao',
-  'RETURNED': 'Đã trả tủ',
+  'RETURNED': 'Đã tháo dỡ',
   'CANCELLED': 'Đã hủy',
   'REJECTED': 'Từ chối',
   'REFUND_PENDING': 'Chờ hoàn tiền',
@@ -567,7 +567,7 @@ class _KioskApplicationPageState extends State<KioskApplicationPage>
       if (app['technicianReport'] != null)
         fact('Báo cáo lắp đặt', valueOf(app, 'technicianReport')),
       if (app['handoverAt'] != null)
-        fact('Đã bàn giao', dateText(app['handoverAt'])),
+        fact('Ngày bàn giao ban đầu', dateText(app['handoverAt'])),
       if (const [
         'AWAITING_PAYMENT',
         'PAID_REVIEW',

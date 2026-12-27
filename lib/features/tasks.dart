@@ -189,6 +189,7 @@ class _TasksPageState extends State<TasksPage> {
                 subtitle:
                     '${taskKindText(row['kind'])}\n${valueOf(row, 'instructions', '')}',
                 status: row['status'],
+                statusLabel: dismantlingTaskStatusLabel(row),
                 onTap: () async {
                   await Navigator.push(
                     context,
@@ -234,6 +235,11 @@ String taskKindText(dynamic kind) => switch (kind) {
   'KIOSK_REMOVAL' => 'Tháo dỡ kiosk',
   _ => 'Nạp / giao hoa',
 };
+
+String? dismantlingTaskStatusLabel(Json task) =>
+    task['kind'] == 'KIOSK_REMOVAL' && task['status'] == 'COMPLETED'
+    ? 'Đã tháo dỡ'
+    : null;
 
 class TaskDetailPage extends StatefulWidget {
   const TaskDetailPage(this.api, this.session, this.task, {super.key});
@@ -422,7 +428,10 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
                   tech
                       ? taskKindText(task['kind'])
                       : valueOf(task, 'instructions', ''),
-                  status: StatusChip(task['status']),
+                  status: StatusChip(
+                    task['status'],
+                    label: dismantlingTaskStatusLabel(task),
+                  ),
                 ),
                 if (data['quality'] is Map) ...[
                   StatusHeading(
@@ -912,6 +921,12 @@ class _AssignedInventoryFlowers extends StatelessWidget {
   }
 }
 
+String? installationHistoryStatusLabel(dynamic status) => switch (status) {
+  'ACTIVE' => 'Đã bàn giao',
+  'RETURNED' => 'Đã tháo dỡ',
+  _ => null,
+};
+
 class InstallationsPage extends StatelessWidget {
   const InstallationsPage(this.api, {super.key});
   final ApiClient api;
@@ -926,6 +941,7 @@ class InstallationsPage extends StatelessWidget {
       subtitle:
           '${valueOf(row, 'installationAddress')}\n${valueOf(row, 'scheduledDate')} • ${valueOf(row, 'timeWindow', '')}',
       status: row['status'],
+      statusLabel: installationHistoryStatusLabel(row['status']),
       onTap: () async {
         await Navigator.push(
           context,
@@ -958,7 +974,10 @@ class InstallationDetail extends StatelessWidget {
             PageTitle(
               valueOf(row, 'shopName'),
               '${valueOf(row, 'kioskCode')} • ${valueOf(row, 'scheduledDate')}',
-              status: StatusChip(row['status']),
+              status: StatusChip(
+                row['status'],
+                label: installationHistoryStatusLabel(row['status']),
+              ),
             ),
             RecordCard(
               title: 'Địa chỉ lắp đặt',
