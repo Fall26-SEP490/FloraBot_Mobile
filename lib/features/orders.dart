@@ -19,6 +19,7 @@ import 'customer_kiosks.dart';
 import '../ui/customer_flower_card.dart';
 import '../ui/workspace_style.dart';
 import 'customer_catalog_filters.dart';
+import 'catalog_distance.dart';
 import 'customer_preorder_form.dart';
 
 Future<DateTime?> choosePickup(
@@ -97,6 +98,7 @@ class _CatalogPageState extends State<CatalogPage> {
   final overviewSearch = TextEditingController();
   CustomerCatalogFilters filters = const CustomerCatalogFilters();
   int visibleFlowers = 6;
+  KioskDistances _distances = const {};
   bool _pendingHandled = false;
 
   @override
@@ -104,6 +106,11 @@ class _CatalogPageState extends State<CatalogPage> {
     super.initState();
     search = widget.initialSearch.trim();
     overviewSearch.text = search;
+    catalogDistances(widget.api).then((distances) {
+      if (mounted && distances.isNotEmpty) {
+        setState(() => _distances = distances);
+      }
+    });
     _resumePendingIfNeeded();
   }
 
@@ -311,7 +318,7 @@ class _CatalogPageState extends State<CatalogPage> {
     padding: const EdgeInsets.only(bottom: 24),
     load: loadOverview,
     builder: (context, data, state) {
-      final catalogRows = itemsOf(data);
+      final catalogRows = nearestOffers(itemsOf(data), _distances);
       final rows = widget.sellerId == null
           ? catalogRows
           : <Json>[

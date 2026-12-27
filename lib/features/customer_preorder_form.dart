@@ -7,6 +7,7 @@ import '../core/models.dart';
 import '../ui/common.dart';
 import '../ui/customer_flower_card.dart';
 import 'chat.dart';
+import 'catalog_distance.dart';
 
 enum CustomerPreorderResult { submitted, viewOrders }
 
@@ -73,7 +74,9 @@ class _CustomerPreorderFormPageState extends State<CustomerPreorderFormPage> {
   List<Json> _eligibleKiosks = const [];
   bool _kiosksLoading = true;
   bool _kiosksError = false;
+  String? _unavailableReason;
   String? _chosenKioskId;
+  KioskDistances _distances = const {};
 
   // Accessories
   List<Json> _accessories = const [];
@@ -112,8 +115,12 @@ class _CustomerPreorderFormPageState extends State<CustomerPreorderFormPage> {
       for (final entry in _eligibleKiosks) {
         if ('${entry['kioskId']}' == _chosenKioskId) return entry;
       }
+      return null;
     }
     if (_eligibleKiosks.length == 1) return _eligibleKiosks.first;
+    if (_distances.containsKey(_eligibleKiosks.first['kioskId'])) {
+      return _eligibleKiosks.first;
+    }
     final initialId = '${widget.item['kioskId'] ?? ''}';
     for (final entry in _eligibleKiosks) {
       if ('${entry['kioskId']}' == initialId) return entry;
@@ -198,6 +205,15 @@ class _CustomerPreorderFormPageState extends State<CustomerPreorderFormPage> {
   void initState() {
     super.initState();
     _loadKiosks(useInitialRows: true);
+    catalogDistances(widget.api).then((distances) {
+      if (!mounted || distances.isEmpty || _busy || _uncertain || _done) return;
+      final previous = _selectedKioskId;
+      setState(() {
+        _distances = distances;
+        _eligibleKiosks = nearestOffers(_eligibleKiosks, distances);
+      });
+      if (previous != _selectedKioskId) _triggerSlotAvailabilityCheck();
+    });
     if (_sellerId.isNotEmpty && _isPreorderRow(widget.item)) {
       _loadAccessories();
     }
@@ -234,6 +250,7 @@ class _CustomerPreorderFormPageState extends State<CustomerPreorderFormPage> {
   int _selectionVersion = 0;
   Future<void> _loadKiosks({required bool useInitialRows}) async {
     final version = ++_selectionVersion;
+    ++_availabilityCheckSeq;
     final time = _pickupDateTime;
     final query = time != null && isValidPreorderPickup(time)
         ? '?pickupAt=${Uri.encodeQueryComponent(time.toUtc().toIso8601String())}'
@@ -242,6 +259,7 @@ class _CustomerPreorderFormPageState extends State<CustomerPreorderFormPage> {
     setState(() {
       _kiosksLoading = true;
       _kiosksError = false;
+      _unavailableReason = null;
     });
     try {
       List<Json> candidates;
@@ -274,6 +292,7 @@ class _CustomerPreorderFormPageState extends State<CustomerPreorderFormPage> {
       }
 
       final eligible = <Json>[];
+      String? unavailableReason;
       var failedChecks = 0;
       await Future.wait(
         candidates.map((entry) async {
@@ -288,11 +307,10 @@ class _CustomerPreorderFormPageState extends State<CustomerPreorderFormPage> {
             final isAvailable = resp.containsKey('available')
                 ? resp['available'] == true
                 : true;
-            if (isAvailable ||
-                (query.isNotEmpty &&
-                    resp['status'] != 'PICKUP_UNAVAILABLE' &&
-                    resp['status'] == null)) {
+            if (isAvailable) {
               eligible.add(entry);
+            } else if (candidates.length == 1 && resp['message'] is String) {
+              unavailableReason = resp['message'] as String;
             }
           } catch (_) {
             failedChecks++;
@@ -316,7 +334,8 @@ class _CustomerPreorderFormPageState extends State<CustomerPreorderFormPage> {
         ),
       );
       setState(() {
-        _eligibleKiosks = eligible;
+        _eligibleKiosks = nearestOffers(eligible, _distances);
+        _unavailableReason = unavailableReason;
         _kiosksLoading = false;
       });
       _triggerSlotAvailabilityCheck();
@@ -949,7 +968,9 @@ class _CustomerPreorderFormPageState extends State<CustomerPreorderFormPage> {
               DropdownMenuItem<String>(
                 value: '${entry['kioskId']}',
                 child: Text(
-                  valueOf(entry, 'kioskName'),
+                  _distances.containsKey(entry['kioskId'])
+                      ? '${valueOf(entry, 'kioskName')}: ${(_distances[entry['kioskId']]! / 1000).toStringAsFixed(1)} km'
+                      : valueOf(entry, 'kioskName'),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
@@ -981,9 +1002,9 @@ class _CustomerPreorderFormPageState extends State<CustomerPreorderFormPage> {
         ],
         if (_noKiosksAvailable) ...[
           const SizedBox(height: 6),
-          const Text(
-            'Hiện chưa có tủ khả dụng.',
-            style: TextStyle(fontSize: 12.5, color: Color(0xFFB91C1C)),
+          Text(
+            _unavailableReason ?? 'Hiện chưa có tủ khả dụng.',
+            style: const TextStyle(fontSize: 12.5, color: Color(0xFFB91C1C)),
           ),
         ],
         if (_kiosksError || _noKiosksAvailable) ...[
