@@ -116,7 +116,8 @@ class _SlotDetailState extends State<SlotDetail> {
     super.dispose();
   }
 
-  String? pendingSessionId;
+  ({String id, bool commissioning})? _trackedLoad;
+  String? _retriedCommandId;
   Future<void> _refreshRepairs({bool notify = true}) async {
     final epoch = ++_repairEpoch;
     List<Json> rows = [];
@@ -143,28 +144,78 @@ class _SlotDetailState extends State<SlotDetail> {
   String get slotId => '${widget.slot['id']}';
   String get base =>
       '/api/me/kiosks/$kioskId/slots/$slotId/maintenance-sessions';
-  Future<Json> load() async {
+  Future<Json> _readSlot() async {
     final slots = itemsOf(
       await widget.api.get('/api/me/kiosks/$kioskId/slots'),
     );
-    final slot = slots.firstWhere(
+    return slots.firstWhere(
       (s) => s['id'] == slotId,
       orElse: () => throw const ApiError(404, 'Ô không còn trong kiosk này.'),
     );
-    hasInventoryTask = slot['inventoryTask'] != null;
+  }
+
+  Future<Json?> _readSession(String id) async {
+    try {
+      final result = await widget.api.get('$base/$id');
+      return result == null ? null : objectOf(result);
+    } on ApiError catch (e) {
+      if (e.status == 404) return null;
+      rethrow;
+    }
+  }
+
+  bool _autoCheckLoad(Json current) =>
+      current['action'] == 'LOAD' &&
+      current['stage'] == 'AwaitLoading' &&
+      (current['availableActions'] as List?)?.contains('check') == true;
+
+  bool _canRetry(Json slot, Json current) {
+    final commandId = current['currentCmdId'];
+    return slot['manualRetryEnabled'] == true &&
+        slot['doorState'] != 'OPEN' &&
+        commandId is String &&
+        commandId.isNotEmpty &&
+        commandId != _retriedCommandId &&
+        ['AwaitLoading', 'AwaitRemoval'].contains(current['stage']) &&
+        current['substate'] == 'Initial' &&
+        (current['availableActions'] as List?)?.contains('open-next') != true &&
+        (current['retryAfterSeconds'] as num? ?? 0) <= 0;
+  }
+
+  Future<Json> load() async {
+    var slot = await _readSlot();
+    final walkIn = slot['zone'] == 'WALK_IN';
     Json? current;
-    if (!hasInventoryTask &&
-        ((slot['zone'] == 'WALK_IN' &&
-                (slot['sensorEnabled'] == true ||
-                    slot['status'] == 'LOCKED')) ||
+    String? progressError;
+    bool verified = false;
+    if (slot['inventoryTask'] == null &&
+        (walkIn ||
             (widget.preorderRetrieval && slot['sensorEnabled'] == true))) {
-      try {
-        final active = await widget.api.get('$base/active');
-        current = active == null ? null : objectOf(active);
-      } on ApiError catch (e) {
-        if (e.status != 404) rethrow;
+      // /active omits sessions that completed between two readings.
+      if (walkIn && _trackedLoad != null) {
+        current = await _readSession(_trackedLoad!.id);
+      }
+      current ??= await _readSession('active');
+      if (walkIn && current != null && current['action'] == 'LOAD') {
+        final id = current['id'] as String;
+        if (_trackedLoad?.id != id) {
+          _trackedLoad = (id: id, commissioning: slot['sensorReady'] != true);
+        }
+        if (_autoCheckLoad(current)) {
+          try {
+            current = objectOf(await widget.api.post('$base/$id/check'));
+          } on ApiError catch (e) {
+            if (e.status != 409) rethrow;
+            progressError = e.message;
+          }
+        }
+        if (current?['stage'] == 'Completed') {
+          slot = await _readSlot();
+          verified = _trackedLoad!.commissioning && slot['sensorReady'] == true;
+        }
       }
     }
+    hasInventoryTask = slot['inventoryTask'] != null;
     activeSession =
         current != null &&
         ![
@@ -172,7 +223,7 @@ class _SlotDetailState extends State<SlotDetail> {
           'Recovered',
           'SessionExpired',
         ].contains(current['stage']);
-    if (!activeSession) pendingSessionId = null;
+    if (!activeSession || current?['action'] != 'LOAD') _trackedLoad = null;
     final products = itemsOf(await widget.api.get('/api/me/products'));
     final kiosks = itemsOf(
       await widget.api.get('/api/sellers/${widget.session.sellerId}/kiosks'),
@@ -187,6 +238,8 @@ class _SlotDetailState extends State<SlotDetail> {
     return {
       'slot': slot,
       'current': current,
+      'progressError': progressError,
+      'verified': verified,
       'products': products,
       'kiosk': kiosk,
       'repairs': _repairRows,
@@ -195,12 +248,8 @@ class _SlotDetailState extends State<SlotDetail> {
   }
 
   Future<void> checkInventorySlot(Json previous) async {
-    final slots = itemsOf(
-      await widget.api.get('/api/me/kiosks/$kioskId/slots'),
-    );
-    final latest = slots.where((s) => s['id'] == slotId).firstOrNull;
-    if (latest == null ||
-        latest['inventoryTask'] != null ||
+    final latest = await _readSlot();
+    if (latest['inventoryTask'] != null ||
         latest['status'] != previous['status'] ||
         latest['zone'] != previous['zone'] ||
         latest['bouquetId'] != previous['bouquetId'] ||
@@ -208,6 +257,12 @@ class _SlotDetailState extends State<SlotDetail> {
       throw const ApiError(
         409,
         'Ô đã có việc hoặc trạng thái đã thay đổi. Hãy kiểm tra lại ô.',
+      );
+    }
+    if (latest['status'] != 'RENTED_EMPTY' && latest['sensorReady'] != true) {
+      throw const ApiError(
+        409,
+        'Cảm biến chưa sẵn sàng để thu hồi hoặc thay hoa.',
       );
     }
   }
@@ -286,24 +341,46 @@ class _SlotDetailState extends State<SlotDetail> {
       if (form == null) return;
       reason = form['reason']!;
     }
-    if (operation == 'START' &&
-        pendingSessionId == null &&
-        (action == 'LOAD' || action == 'REPLACE')) {
+    if (operation == 'START') {
       await checkInventorySlot(slot);
       if (!mounted) return;
+    } else if (operation == 'RETRY') {
+      // The door may have opened while the seller was confirming the retry.
+      final latestSlot = await _readSlot();
+      final latest = await _readSession('active');
+      if (!mounted) return;
+      if (latestSlot['inventoryTask'] != null ||
+          latest == null ||
+          latest['id'] != current?['id'] ||
+          latest['currentCmdId'] != current?['currentCmdId'] ||
+          !_canRetry(latestSlot, latest)) {
+        throw const ApiError(
+          409,
+          'Trạng thái ô đã thay đổi. Kiểm tra lại cửa tủ.',
+        );
+      }
     }
-    pendingSessionId ??= const Uuid().v4();
+    final sessionId = current?['id'] as String? ?? const Uuid().v4();
     await widget.api.post('/api/me/maintenance-open', {
       'kioskId': kioskId,
       'slotId': slotId,
       'operation': operation,
-      'sessionId': current?['id'] ?? pendingSessionId,
+      'sessionId': sessionId,
       'action': action ?? current?['action'],
       'expectedBouquetId': slot['bouquetId'],
       'productId': productId ?? current?['newProductId'],
       if (operation != 'START' || action != 'LOAD') 'reason': reason,
       if (operation == 'RETRY') 'requestId': const Uuid().v4(),
     });
+    if (operation == 'RETRY') {
+      _retriedCommandId = current?['currentCmdId'] as String?;
+    }
+    if (operation == 'START' && action == 'LOAD') {
+      _trackedLoad = (
+        id: sessionId,
+        commissioning: slot['sensorReady'] != true,
+      );
+    }
     if (mounted) message(context, 'Đã gửi yêu cầu mở ô. Chờ tủ phản hồi.');
   });
   @override
@@ -322,6 +399,15 @@ class _SlotDetailState extends State<SlotDetail> {
           slot['zone'] == 'WALK_IN' &&
           slot['status'] == 'RENTED_EMPTY' &&
           slot['bouquetId'] == null;
+      final stockedWalkIn =
+          slot['zone'] == 'WALK_IN' &&
+          slot['bouquetId'] != null &&
+          ['STOCKED', 'PENDING_REMOVAL'].contains(slot['status']);
+      final commissioning =
+          slot['zone'] == 'WALK_IN' &&
+          slot['sensorReady'] != true &&
+          current?['action'] == 'LOAD' &&
+          current?['stage'] == 'AwaitLoading';
       final products = (payload['products'] as List).map(objectOf).toList();
       final actions = (current?['availableActions'] as List? ?? [])
           .cast<String>();
@@ -387,10 +473,12 @@ class _SlotDetailState extends State<SlotDetail> {
                   InventoryField('Đơn hàng', '${slot['orderCode']}'),
                 InventoryField(
                   'Cảm biến',
-                  slot['sensorEnabled'] != true
-                      ? 'Không sử dụng'
+                  commissioning
+                      ? 'Đang xác minh cảm biến trong lần nạp đầu'
                       : slot['sensorReady'] == true
                       ? 'Đã sẵn sàng'
+                      : emptyWalkIn
+                      ? 'Tự xác minh khi nạp hoa lần đầu'
                       : 'Chưa sẵn sàng',
                 ),
                 if (slot['qrCode'] != null)
@@ -488,29 +576,32 @@ class _SlotDetailState extends State<SlotDetail> {
               ),
             ),
           if (inventoryTask == null &&
-              selfService &&
-              online &&
               !held &&
               !activeSession &&
-              slot['zone'] == 'WALK_IN' &&
-              !emptyWalkIn &&
-              (slot['sensorEnabled'] != true || slot['sensorReady'] != true))
+              stockedWalkIn &&
+              slot['sensorReady'] != true)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 10),
               child: Text(
-                'Cảm biến chưa sẵn sàng để mở ô. Cần kiểm tra trước khi nạp hoặc thay hoa.',
+                'Cảm biến chưa sẵn sàng để thu hồi hoặc thay hoa. Liên hệ kỹ thuật viên để kiểm tra.',
                 style: TextStyle(color: Color(0xFFB42318), height: 1.6),
               ),
             ),
           if (current != null && selfService) ...[
+            if (payload['progressError'] != null)
+              InfoBox('${payload['progressError']}', warning: true),
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 12),
               child: Text(
-                current['stage'] == 'Completed' ||
-                        current['stage'] == 'Recovered'
+                payload['verified'] == true
+                    ? 'Đã nạp hoa và tự xác minh cảm biến.'
+                    : current['stage'] == 'Completed' ||
+                          current['stage'] == 'Recovered'
                     ? 'Hệ thống đã xác nhận kết quả và cập nhật ô.'
                     : current['stage'] == 'SessionExpired'
                     ? 'Phiên đã hết hạn. Liên hệ đội vận hành để kiểm tra trạng thái thực tế.'
+                    : current['stage'] == 'NeedsInspection'
+                    ? 'Phiên cần kiểm tra. Liên hệ đội vận hành để xử lý.'
                     : current['action'] == 'REPLACE' &&
                           current['substate'] == 'RemovalClosedEmptyConfirmed'
                     ? 'Đã lấy hoa cũ và xác nhận ô trống. Chọn Mở cửa nạp hoa mới để đặt bó mới vào ô.'
@@ -542,14 +633,17 @@ class _SlotDetailState extends State<SlotDetail> {
                 'Cần xử lý: ${current['inspectionReason']}',
                 style: const TextStyle(color: Color(0xFFB42318), height: 1.6),
               ),
-            OutlinedButton(
-              onPressed: state.busy
-                  ? null
-                  : () => state.run(() async {
-                      await widget.api.post('$base/${current['id']}/check');
-                    }),
-              child: const Text('Kiểm tra tiến độ'),
-            ),
+            if (actions.contains('check'))
+              OutlinedButton(
+                onPressed: state.busy
+                    ? null
+                    : _autoCheckLoad(current)
+                    ? state.reload
+                    : () => state.run(() async {
+                        await widget.api.post('$base/${current['id']}/check');
+                      }),
+                child: const Text('Kiểm tra tiến độ'),
+              ),
             if (actions.contains('open-next'))
               FilledButton(
                 onPressed: state.busy || !online
@@ -570,10 +664,7 @@ class _SlotDetailState extends State<SlotDetail> {
                       ),
                 child: const Text('Mở ô kiểm tra'),
               ),
-            if (slot['manualRetryEnabled'] == true &&
-                current['currentCmdId'] != null &&
-                ['AwaitLoading', 'AwaitRemoval'].contains(current['stage']) &&
-                (current['retryAfterSeconds'] as num? ?? 0) <= 0)
+            if (_canRetry(slot, current))
               OutlinedButton(
                 onPressed: state.busy || !online
                     ? null
@@ -609,15 +700,11 @@ class _SlotDetailState extends State<SlotDetail> {
                       }),
                 child: const Text('Ghi nhận lỗi phiên'),
               ),
-            if (current['stage'] == 'NeedsInspection')
-              const Text(
-                'Phiên cần kiểm tra. Liên hệ đội vận hành để xử lý.',
-                style: TextStyle(color: Color(0xFFB42318), height: 1.6),
-              ),
           ],
           if (inventoryTask == null &&
               selfService &&
               !held &&
+              !activeSession &&
               slot['sensorEnabled'] != true &&
               slot['bouquetId'] != null &&
               ['STOCKED', 'PENDING_REMOVAL'].contains(slot['status']))
@@ -631,10 +718,7 @@ class _SlotDetailState extends State<SlotDetail> {
               selfService &&
               (current == null ||
                   ['Completed', 'Recovered'].contains(current['stage'])) &&
-              slot['zone'] == 'WALK_IN' &&
-              (emptyWalkIn ||
-                  (slot['sensorEnabled'] == true &&
-                      ['STOCKED', 'PENDING_REMOVAL'].contains(slot['status']))))
+              (emptyWalkIn || (stockedWalkIn && slot['sensorEnabled'] == true)))
             _SlotOperationForm(
               key: ValueKey(
                 '${slot['id']}:${slot['bouquetId']}:${slot['status']}',
@@ -660,12 +744,7 @@ class _SlotDetailState extends State<SlotDetail> {
               !selfService &&
               !held &&
               !activeSession &&
-              [
-                'RENTED_EMPTY',
-                'STOCKED',
-                'PENDING_REMOVAL',
-              ].contains(slot['status']) &&
-              slot['zone'] == 'WALK_IN')
+              (emptyWalkIn || (stockedWalkIn && slot['sensorReady'] == true)))
             _SlotAssignmentForm(
               api: widget.api,
               sellerId: '${widget.session.sellerId}',

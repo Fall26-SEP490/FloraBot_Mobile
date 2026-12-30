@@ -41,14 +41,19 @@ void main() {
     String kioskStatus = 'OFFLINE',
     ValueChanged<Json>? onCommand,
     bool simulateLoadSession = false,
+    Json? activeLoad,
+    Json Function(Json)? onCheck,
+    String? openError,
+    String? layoutReason,
+    ValueChanged<http.Request>? onRequest,
     List<Json> people = const [],
     ValueChanged<Json>? onTask,
     ValueChanged<Json>? onCancelTask,
   }) {
-    Json? activeLoad;
     return ApiClient(
       Uri.parse('https://example.test'),
       transport: MockClient((r) async {
+        onRequest?.call(r);
         dynamic body = [];
         if (r.url.path.endsWith('/kiosks')) {
           body = [
@@ -58,6 +63,15 @@ void main() {
         if (r.url.path.endsWith('/maintenance-open') && r.method == 'POST') {
           final command = objectOf(jsonDecode(r.body));
           onCommand?.call(command);
+          if (openError != null) {
+            return http.Response(
+              jsonEncode({'detail': openError}),
+              409,
+              headers: {
+                'content-type': 'application/problem+json; charset=utf-8',
+              },
+            );
+          }
           if (simulateLoadSession && command['action'] == 'LOAD') {
             activeLoad = {
               'id': command['sessionId'],
@@ -72,7 +86,8 @@ void main() {
           body = [
             {
               ...(overrideSlot ?? slot),
-              if (activeLoad != null) 'status': 'LOCKED',
+              if (simulateLoadSession && activeLoad?['stage'] == 'AwaitLoading')
+                'status': 'LOCKED',
             },
           ];
         }
@@ -100,7 +115,12 @@ void main() {
           body = {
             'revision': 'initial',
             'slots': [
-              {...slot, 'code': 'A01', 'zone': 'WALK_IN'},
+              {
+                ...slot,
+                'code': 'A01',
+                'zone': 'WALK_IN',
+                'reason': ?layoutReason,
+              },
             ],
             'blocked': requests.isEmpty ? null : 'Đang có yêu cầu chờ duyệt.',
           };
@@ -118,8 +138,17 @@ void main() {
             'hasMore': r.url.queryParameters['page'] == '1',
           };
         }
-        if (r.url.path.endsWith('/active')) {
-          if (activeLoad == null) return http.Response('', 204);
+        if (r.url.path.endsWith('/active') ||
+            r.url.path.endsWith('/${activeLoad?['id']}')) {
+          if (activeLoad == null ||
+              (r.url.path.endsWith('/active') &&
+                  activeLoad?['stage'] == 'Completed')) {
+            return http.Response('', 204);
+          }
+          body = activeLoad;
+        }
+        if (r.url.path.endsWith('/${activeLoad?['id']}/check')) {
+          activeLoad = onCheck?.call(activeLoad!) ?? activeLoad;
           body = activeLoad;
         }
         return http.Response(
@@ -137,19 +166,7 @@ void main() {
     expect(tester.takeException(), isNull);
   }
 
-  testWidgets('seller can start the first load without enabling sensors', (
-    tester,
-  ) async {
-    final emptySlot = {...slot, 'sensorEnabled': false, 'sensorReady': false};
-    Json? command;
-    final api = client(
-      overrideSlot: emptySlot,
-      kioskStatus: 'ONLINE',
-      onCommand: (value) => command = value,
-      simulateLoadSession: true,
-    );
-    addTearDown(api.dispose);
-    await render(tester, SlotDetail(api, seller, kiosk, emptySlot));
+  Future<void> startLoad(WidgetTester tester) async {
     final picker = find.byType(DropdownButtonFormField<String>);
     await tester.ensureVisible(picker);
     await tester.tap(picker);
@@ -160,14 +177,420 @@ void main() {
     await tester.ensureVisible(submit);
     await tester.tap(submit);
     await tester.pumpAndSettle();
-    expect(command?['operation'], 'START');
-    expect(command?['action'], 'LOAD');
-    expect(command?['productId'], 'flower-id');
-    expect(command?.containsKey('reason'), isFalse);
-    expect(find.textContaining('Chờ cửa mở thực tế'), findsOneWidget);
+  }
+
+  const verifying = 'Đang xác minh cảm biến trong lần nạp đầu';
+  const verified = 'Đã nạp hoa và tự xác minh cảm biến.';
+  for (final enabled in [false, true]) {
+    testWidgets(
+      'first load verifies sensors only after slot refresh (enabled=$enabled)',
+      (tester) async {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        final emptySlot = {
+          ...slot,
+          'sensorEnabled': enabled,
+          'sensorReady': false,
+        };
+        final commands = <Json>[];
+        final writes = <String>[];
+        var checks = 0;
+        final api = client(
+          overrideSlot: emptySlot,
+          kioskStatus: 'ONLINE',
+          onCommand: commands.add,
+          onRequest: (request) {
+            if (request.method != 'GET') writes.add(request.url.path);
+          },
+          simulateLoadSession: true,
+          onCheck: (session) {
+            if (++checks == 1) return session;
+            emptySlot.addAll({
+              'status': 'STOCKED',
+              'bouquetId': 'new-bouquet',
+              'sensorEnabled': true,
+              'sensorReady': true,
+            });
+            return {...session, 'stage': 'Completed', 'availableActions': []};
+          },
+        );
+        addTearDown(api.dispose);
+        await render(tester, SlotDetail(api, seller, kiosk, emptySlot));
+        expect(find.byType(Checkbox), findsNothing);
+        await startLoad(tester);
+        final command = commands.single;
+        expect(command['operation'], 'START');
+        expect(command['action'], 'LOAD');
+        expect(command['productId'], 'flower-id');
+        expect(command['expectedBouquetId'], isNull);
+        expect(command.containsKey('reason'), isFalse);
+        expect(find.textContaining('Chờ cửa mở thực tế'), findsOneWidget);
+        expect(find.text('Thử mở lại ô'), findsNothing);
+        expect(find.text(verifying), findsOneWidget);
+        expect(find.text(verified), findsNothing);
+        expect(find.text('Mở ô nạp hoa'), findsNothing);
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+        final path =
+            '/api/me/kiosks/kiosk/slots/slot/maintenance-sessions/${command['sessionId']}/check';
+        expect(writes, ['/api/me/maintenance-open', path, path]);
+        expect(find.text(verifying), findsNothing);
+        expect(find.text(verified), findsOneWidget);
+        expect(find.text('Đã sẵn sàng'), findsOneWidget);
+        expect(find.text('Thu hồi hoặc thay hoa'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
+  testWidgets(
+    'resumes unverified LOAD and never claims verification from Completed alone',
+    (tester) async {
+      final pending = {...slot, 'sensorEnabled': false, 'sensorReady': false};
+      final api = client(
+        overrideSlot: pending,
+        kioskStatus: 'ONLINE',
+        activeLoad: {
+          'id': 'existing',
+          'action': 'LOAD',
+          'stage': 'AwaitLoading',
+          'availableActions': ['check'],
+        },
+        onCheck: (session) {
+          pending.addAll({
+            'status': 'STOCKED',
+            'bouquetId': 'new-bouquet',
+            'sensorEnabled': true,
+          });
+          return {...session, 'stage': 'Completed', 'availableActions': []};
+        },
+      );
+      addTearDown(api.dispose);
+      await render(tester, SlotDetail(api, seller, kiosk, pending));
+      expect(find.text(verified), findsNothing);
+      expect(find.text('Mở ô nạp hoa'), findsNothing);
+      expect(find.text('Chưa sẵn sàng'), findsOneWidget);
+      final button = find.widgetWithText(FilledButton, 'Bắt đầu thu hồi hoa');
+      expect(tester.widget<FilledButton>(button).onPressed, isNull);
+      await tester.tap(find.text('Giao nhân viên'));
+      await tester.pumpAndSettle();
+      expect(find.text('Giao việc cho nhân viên'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'a telemetry conflict displays the problem detail and allows retry',
+    (tester) async {
+      final pending = {...slot, 'sensorEnabled': false, 'sensorReady': false};
+      const detail = 'Ô chưa báo trống hoặc cửa chưa đóng.';
+      final api = client(
+        overrideSlot: pending,
+        kioskStatus: 'ONLINE',
+        openError: detail,
+      );
+      addTearDown(api.dispose);
+      await render(tester, SlotDetail(api, seller, kiosk, pending));
+      await startLoad(tester);
+      expect(find.text(detail), findsOneWidget);
+      expect(find.text(verifying), findsNothing);
+      expect(find.text(verified), findsNothing);
+      expect(find.text('Mở ô nạp hoa'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('first LOAD can be assigned before sensors are ready', (
+    tester,
+  ) async {
+    final pending = {...slot, 'sensorEnabled': false, 'sensorReady': false};
+    Json? task;
+    final api = client(
+      overrideSlot: pending,
+      kioskStatus: 'ONLINE',
+      people: [
+        {'id': 'staff', 'name': 'Nhân viên An'},
+      ],
+      onTask: (value) => task = value,
+    );
+    addTearDown(api.dispose);
+    await render(tester, SlotDetail(api, seller, kiosk, pending));
+    await tester.tap(find.text('Giao nhân viên'));
+    await tester.pumpAndSettle();
+    for (final (index, selection) in ['Nhân viên An', 'Hoa hồng'].indexed) {
+      final field = find.byType(DropdownButtonFormField<String>).at(index);
+      await tester.ensureVisible(field);
+      await tester.tap(field);
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining(selection).last);
+      await tester.pumpAndSettle();
+    }
+    final submit = find.widgetWithText(FilledButton, 'Giao việc');
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(task?['action'], 'LOAD');
+    expect(task?['assigneeId'], 'staff');
+    expect(task?['productId'], 'flower-id');
+    expect(task?['slotId'], 'slot');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('unverified inspection keeps only permitted actions', (
+    tester,
+  ) async {
+    final pending = {
+      ...slot,
+      'status': 'LOCKED',
+      'sensorEnabled': false,
+      'sensorReady': false,
+    };
+    final writes = <String>[];
+    final api = client(
+      overrideSlot: pending,
+      kioskStatus: 'ONLINE',
+      activeLoad: {
+        'id': 'load-1',
+        'action': 'LOAD',
+        'stage': 'NeedsInspection',
+        'inspectionReason': 'DoorNotClosed',
+        'availableActions': ['check', 'open-for-check', 'report-issue'],
+      },
+      onRequest: (r) {
+        if (r.method != 'GET') writes.add(r.url.path);
+      },
+    );
+    addTearDown(api.dispose);
+    await render(tester, SlotDetail(api, seller, kiosk, pending));
+    expect(find.text('Ghi nhận lỗi phiên'), findsOneWidget);
+    expect(find.text('Mở ô kiểm tra'), findsOneWidget);
+    expect(find.textContaining('DoorNotClosed'), findsOneWidget);
+    expect(find.text('Mở ô nạp hoa'), findsNothing);
+    expect(find.text('Thử mở lại ô'), findsNothing);
+    expect(find.text(verifying), findsNothing);
+    expect(writes, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  final retrySession = <String, dynamic>{
+    'id': 'load-1',
+    'action': 'LOAD',
+    'stage': 'AwaitLoading',
+    'substate': 'Initial',
+    'currentCmdId': 'cmd-1',
+    'retryAfterSeconds': null,
+    'availableActions': ['check', 'report-issue'],
+  };
+
+  Future<void> confirmRetry(
+    WidgetTester tester, {
+    VoidCallback? beforeConfirm,
+  }) async {
+    final retry = find.text('Thử mở lại ô');
+    await tester.ensureVisible(retry);
+    await tester.tap(retry);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(find.byType(TextFormField), 'Cửa chưa mở');
+    beforeConfirm?.call();
+    await tester.tap(find.text('Xác nhận'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+    'manual retry reuses the active session and sends a separate request ID',
+    (tester) async {
+      final locked = {...slot, 'status': 'LOCKED', 'manualRetryEnabled': true};
+      final commands = <Json>[];
+      final api = client(
+        overrideSlot: locked,
+        kioskStatus: 'ONLINE',
+        onCommand: commands.add,
+        activeLoad: retrySession,
+      );
+      addTearDown(api.dispose);
+      await render(tester, SlotDetail(api, seller, kiosk, locked));
+      expect(commands, isEmpty);
+      await confirmRetry(tester);
+      expect(commands.single['operation'], 'RETRY');
+      expect(commands.single['sessionId'], 'load-1');
+      expect(commands.single['requestId'], isNotEmpty);
+      expect(find.text('Thử mở lại ô'), findsNothing);
+      expect(find.text(verifying), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'retry requires current server permission, waiting command and elapsed cooldown',
+    (tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final locked = {...slot, 'status': 'LOCKED', 'manualRetryEnabled': false};
+      final current = {
+        ...retrySession,
+        'action': 'REMOVE',
+        'stage': 'AwaitRemoval',
+      };
+      final commands = <Json>[];
+      final api = client(
+        overrideSlot: locked,
+        kioskStatus: 'ONLINE',
+        activeLoad: current,
+        onCommand: commands.add,
+      );
+      addTearDown(api.dispose);
+      await render(tester, SlotDetail(api, seller, kiosk, locked));
+      final retry = find.text('Thử mở lại ô');
+      expect(retry, findsNothing);
+      Future<void> refresh() async {
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+      }
+
+      locked['manualRetryEnabled'] = true;
+      current['retryAfterSeconds'] = 1;
+      await refresh();
+      expect(retry, findsNothing);
+      current['retryAfterSeconds'] = 0;
+      await refresh();
+      expect(retry, findsOneWidget);
+      current['currentCmdId'] = null;
+      await refresh();
+      expect(retry, findsNothing);
+      current['currentCmdId'] = 'new-command';
+      locked['doorState'] = 'OPEN';
+      await refresh();
+      expect(retry, findsNothing);
+      locked.remove('doorState');
+      current['substate'] = 'DoorOpened';
+      await refresh();
+      expect(retry, findsNothing);
+      expect(commands, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('retry suppressed when the door opens during confirmation', (
+    tester,
+  ) async {
+    final locked = {...slot, 'status': 'LOCKED', 'manualRetryEnabled': true};
+    final commands = <Json>[];
+    final api = client(
+      overrideSlot: locked,
+      kioskStatus: 'ONLINE',
+      activeLoad: retrySession,
+      onCommand: commands.add,
+    );
+    addTearDown(api.dispose);
+    await render(tester, SlotDetail(api, seller, kiosk, locked));
+    await confirmRetry(
+      tester,
+      beforeConfirm: () => locked['doorState'] = 'OPEN',
+    );
+    expect(commands, isEmpty);
+    expect(find.text('Thử mở lại ô'), findsNothing);
+    expect(find.text('Kiểm tra tiến độ'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('retry conflict keeps the session and shows the server detail', (
+    tester,
+  ) async {
+    final locked = {...slot, 'status': 'LOCKED', 'manualRetryEnabled': true};
+    final commands = <Json>[];
+    const conflict = 'Tủ vừa ghi nhận cửa đã mở.';
+    final api = client(
+      overrideSlot: locked,
+      kioskStatus: 'ONLINE',
+      activeLoad: retrySession,
+      openError: conflict,
+      onCommand: (command) {
+        commands.add(command);
+        locked['manualRetryEnabled'] = false;
+      },
+    );
+    addTearDown(api.dispose);
+    await render(tester, SlotDetail(api, seller, kiosk, locked));
+    await confirmRetry(tester);
+    expect(commands.single['operation'], 'RETRY');
+    expect(find.text(conflict), findsOneWidget);
+    expect(find.text('Kiểm tra tiến độ'), findsOneWidget);
+    expect(find.text('Ghi nhận lỗi phiên'), findsOneWidget);
+    expect(find.text('Mở ô nạp hoa'), findsNothing);
     expect(find.text('Thử mở lại ô'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets('replacement waits for the second opening without a new LOAD', (
+    tester,
+  ) async {
+    final locked = {...slot, 'status': 'LOCKED', 'manualRetryEnabled': true};
+    final commands = <Json>[];
+    final api = client(
+      overrideSlot: locked,
+      kioskStatus: 'ONLINE',
+      onCommand: commands.add,
+      activeLoad: {
+        'id': 'replacement',
+        'currentCmdId': 'cmd-1',
+        'action': 'REPLACE',
+        'stage': 'AwaitLoading',
+        'substate': 'RemovalClosedEmptyConfirmed',
+        'newProductId': 'flower-id',
+        'availableActions': ['open-next', 'check', 'report-issue'],
+      },
+    );
+    addTearDown(api.dispose);
+    await render(tester, SlotDetail(api, seller, kiosk, locked));
+    expect(find.text(verifying), findsNothing);
+    expect(find.text('Mở ô nạp hoa'), findsNothing);
+    expect(find.text('Thử mở lại ô'), findsNothing);
+    final next = find.text('Mở ô nạp hoa mới');
+    await tester.ensureVisible(next);
+    await tester.tap(next);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(find.byType(TextFormField), 'Đã thu hồi bó cũ');
+    await tester.tap(find.text('Xác nhận'));
+    await tester.pumpAndSettle();
+    expect(commands.single['operation'], 'OPEN_NEXT');
+    expect(commands.single['sessionId'], 'replacement');
+    expect(commands.single['action'], 'REPLACE');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('an empty unverified preorder slot cannot start a walk-in load', (
+    tester,
+  ) async {
+    final preorder = {
+      ...slot,
+      'zone': 'PREORDER',
+      'sensorReady': false,
+      'sensorEnabled': false,
+    };
+    final api = client(overrideSlot: preorder, kioskStatus: 'ONLINE');
+    addTearDown(api.dispose);
+    await render(tester, SlotDetail(api, seller, kiosk, preorder));
+    expect(find.text('Mở ô nạp hoa'), findsNothing);
+    expect(find.text('Giao nhân viên'), findsNothing);
+    expect(find.textContaining('Nạp hoa đặt trước'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'unverified sensor reason returned by layout prevents switching',
+    (tester) async {
+      const reason = 'Cần kỹ thuật viên xác nhận cảm biến hoa';
+      final api = client(layoutReason: reason);
+      addTearDown(api.dispose);
+      await render(tester, SlotLayoutPage(api, 'kiosk', [slot]));
+      expect(find.text(reason), findsOneWidget);
+      final button = find.widgetWithText(OutlinedButton, 'A01');
+      expect(tester.widget<OutlinedButton>(button).onPressed, isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   test('orders held or awaiting pickup block stock mutations', () {
     for (final s in [
