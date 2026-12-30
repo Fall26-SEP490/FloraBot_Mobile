@@ -8,6 +8,7 @@ import '../core/models.dart';
 import '../ui/common.dart';
 import 'technician_iot_health.dart';
 import 'installation_esp32.dart';
+import 'installation_connection_key.dart';
 import 'seller_tasks.dart';
 import 'task_support.dart';
 import 'staff_stock.dart';
@@ -968,6 +969,12 @@ class InstallationDetail extends StatelessWidget {
       builder: (context, data, state) {
         final row = objectOf(data);
         final active = row['status'] == 'INSTALLING';
+        final kioskId = row['kioskId'];
+        final installationOpen = [
+          'SCHEDULED',
+          'INSTALLING',
+          'AWAITING_HANDOVER',
+        ].contains(row['status']);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -989,11 +996,15 @@ class InstallationDetail extends StatelessWidget {
             Text(
               'Liên hệ: ${valueOf(row, 'phone')}\n${valueOf(row, 'contactEmail')}',
             ),
-            if ([
-              'SCHEDULED',
-              'INSTALLING',
-              'AWAITING_HANDOVER',
-            ].contains(row['status']))
+            if (installationOpen && kioskId is String && kioskId.isNotEmpty)
+              InstallationConnectionKey(
+                key: ValueKey('connection-key-$id-$kioskId'),
+                api: api,
+                path: '$base/connection-key',
+                kioskId: kioskId,
+                kioskCode: row['kioskCode'] as String?,
+              ),
+            if (installationOpen)
               InstallationEsp32(api, '$base/esp32-config', key: ValueKey(id)),
             if (row['reworkReason'] != null)
               InfoBox('Yêu cầu làm lại: ${row['reworkReason']}', warning: true),
