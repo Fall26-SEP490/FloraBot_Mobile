@@ -51,6 +51,7 @@ class RentalPlans extends StatefulWidget {
 
 class _RentalPlansState extends State<RentalPlans> {
   late final Future<dynamic> board = readRentalBoard(widget.api);
+  String? areaId;
   bool sending = false;
   String? error;
   Timer? pendingTimer;
@@ -136,6 +137,7 @@ class _RentalPlansState extends State<RentalPlans> {
     };
     final slots = (item['slots'] as num?)?.toInt() ?? 0;
     final body = <String, dynamic>{
+      if (!rename && areaId != null) 'areaId': areaId,
       'action': rename ? 'rename' : 'request',
       'id': item['id'],
       if (!rename) 'walk': slots ~/ 2,
@@ -270,7 +272,18 @@ class _RentalPlansState extends State<RentalPlans> {
       final data = snapshot.data is Map
           ? objectOf(snapshot.data)
           : <String, dynamic>{};
-      final types = itemsOf(data['types'] ?? []);
+      final areas = itemsOf(data['areas'] ?? []);
+      final regional = data['regional'] == true;
+      final chosen = areas.where((a) => a['id'] == areaId).firstOrNull;
+      final stock = objectOf(chosen?['stock'] ?? <String, dynamic>{});
+      final types = itemsOf(data['types'] ?? [])
+          .where((t) => !regional || chosen != null)
+          .map(
+            (t) => <String, dynamic>{
+              ...t,
+              if (regional) 'available': stock[t['id']] ?? 0,
+            },
+          );
       final rows = itemsOf(data['requests'] ?? []);
       final pending = rows.where((x) => x['state'] == 'WAITING').firstOrNull;
       final latest = rows.firstOrNull;
@@ -337,10 +350,26 @@ class _RentalPlansState extends State<RentalPlans> {
             const Text(
               'Chọn loại tủ. Sau khi quản lý duyệt, bạn có 24 giờ để thanh toán theo giá đã chốt.',
             ),
+            if (regional && areas.isEmpty)
+              const InfoBox('Chưa có khu vực nhận hồ sơ.'),
+            if (regional && areas.isNotEmpty)
+              DropdownButtonFormField<String>(
+                initialValue: chosen?['id'] as String?,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Khu vực lắp đặt'),
+                items: [
+                  for (final a in areas)
+                    DropdownMenuItem(
+                      value: a['id'] as String,
+                      child: Text(a['name'].toString()),
+                    ),
+                ],
+                onChanged: sending ? null : (v) => setState(() => areaId = v),
+              ),
             for (final t in types)
               Card(
                 child: ExpansionTile(
-                  key: ValueKey(t['id']),
+                  key: ValueKey((areaId, t['id'])),
                   enabled:
                       t['enabled'] != false &&
                       (t['available'] as num? ?? 0) > 0,
