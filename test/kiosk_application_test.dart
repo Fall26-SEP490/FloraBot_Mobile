@@ -231,6 +231,60 @@ void main() {
     expect(find.text('K-01 · Tủ Nguyễn Trãi'), findsNothing);
   });
 
+  testWidgets('regional rental shows only stock in selected area', (
+    tester,
+  ) async {
+    final api = ApiClient(
+      Uri.parse('https://example.test'),
+      transport: MockClient((r) async {
+        if (r.url.path.endsWith('/current')) return json({}, 404);
+        if (r.url.path.endsWith('/kiosk-rentals')) {
+          return json({
+            'configured': true,
+            'regional': true,
+            'areas': [
+              {
+                'id': 'q1',
+                'name': 'Quận 1',
+                'stock': {'t': 3},
+              },
+              {'id': 'q9', 'name': 'Quận 9', 'stock': {}},
+            ],
+            'types': [
+              {
+                'id': 't',
+                'name': 'Standard',
+                'slots': 4,
+                'fee': 50000,
+                'enabled': true,
+                'available': 15,
+              },
+            ],
+            'units': [],
+            'requests': [],
+          });
+        }
+        return setup(r);
+      }),
+    );
+    await host(tester, api);
+    expect(find.textContaining('Standard'), findsNothing);
+    for (final area in ['Quận 1', 'Quận 9']) {
+      final picker = find.byType(DropdownButtonFormField<String>);
+      await tester.ensureVisible(picker);
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(area).last);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining(
+          area == 'Quận 1' ? 'Quận 1 còn 3 tủ' : 'Khu vực này đã hết tủ',
+        ),
+        findsOneWidget,
+      );
+    }
+    expect(find.textContaining('Còn 3 tủ'), findsNothing);
+  });
   testWidgets('out of stock type is labelled', (tester) async {
     final api = ApiClient(
       Uri.parse('https://example.test'),
