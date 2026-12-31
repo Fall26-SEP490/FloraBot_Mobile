@@ -34,6 +34,8 @@ Future<void> _openInstallation(
             'kioskId': 'kiosk-1',
             'kioskCode': 'FB-TEST-01',
           });
+        case '$_base/sensors':
+          return _json([]);
         case '$_base/esp32-config':
           return _json({'status': 'ONLINE', 'canDownload': false});
         case '$_base/connection-key':
