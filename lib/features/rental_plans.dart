@@ -284,6 +284,12 @@ class _RentalPlansState extends State<RentalPlans> {
               if (regional) 'available': stock[t['id']] ?? 0,
             },
           );
+      final remaining = types
+          .where((t) => t['enabled'] != false)
+          .fold<int>(
+            0,
+            (sum, t) => sum + (t['available'] as num? ?? 0).toInt(),
+          );
       final rows = itemsOf(data['requests'] ?? []);
       final pending = rows.where((x) => x['state'] == 'WAITING').firstOrNull;
       final latest = rows.firstOrNull;
@@ -347,13 +353,16 @@ class _RentalPlansState extends State<RentalPlans> {
           ] else if (data['configured'] != true)
             const InfoBox('Tạm ngừng nhận hồ sơ mới.')
           else ...[
-            const Text(
-              'Chọn loại tủ. Sau khi quản lý duyệt, bạn có 24 giờ để thanh toán theo giá đã chốt.',
+            Text(
+              regional
+                  ? 'Chọn khu vực lắp đặt rồi chọn loại tủ. Sau khi được duyệt, bạn có 24 giờ để thanh toán.'
+                  : 'Chọn loại tủ. Sau khi quản lý duyệt, bạn có 24 giờ để thanh toán theo giá đã chốt.',
             ),
             if (regional && areas.isEmpty)
               const InfoBox('Chưa có khu vực nhận hồ sơ.'),
             if (regional && areas.isNotEmpty)
               DropdownButtonFormField<String>(
+                key: ValueKey(chosen?['id']),
                 initialValue: chosen?['id'] as String?,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Khu vực lắp đặt'),
@@ -365,6 +374,12 @@ class _RentalPlansState extends State<RentalPlans> {
                     ),
                 ],
                 onChanged: sending ? null : (v) => setState(() => areaId = v),
+              ),
+            if (regional && chosen != null)
+              InfoBox(
+                remaining > 0
+                    ? "${chosen['name']} còn $remaining tủ. Quản lý sẽ chọn tủ cụ thể khi duyệt hồ sơ."
+                    : 'Khu vực này đã hết tủ. Vui lòng chọn khu vực khác.',
               ),
             for (final t in types)
               Card(

@@ -8,6 +8,7 @@ import '../core/models.dart';
 import '../ui/common.dart';
 import 'technician_iot_health.dart';
 import 'installation_esp32.dart';
+import 'installation_sensors.dart';
 import 'installation_connection_key.dart';
 import 'seller_tasks.dart';
 import 'task_support.dart';
@@ -1006,6 +1007,15 @@ class InstallationDetail extends StatelessWidget {
               ),
             if (installationOpen)
               InstallationEsp32(api, '$base/esp32-config', key: ValueKey(id)),
+            if ((active || row['status'] == 'AWAITING_HANDOVER') &&
+                kioskId is String &&
+                kioskId.isNotEmpty)
+              InstallationSensors(
+                api,
+                '$base/sensors',
+                key: ValueKey('sensors-$id-$kioskId'),
+                readOnly: !active,
+              ),
             if (row['reworkReason'] != null)
               InfoBox('Yêu cầu làm lại: ${row['reworkReason']}', warning: true),
             if (row['status'] == 'SCHEDULED')
